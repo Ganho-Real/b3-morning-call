@@ -9,6 +9,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import ag_cal_eco
+from ag_cal_eco import carregar_fontes_noticias, rastrear_noticias_mercado
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
@@ -47,6 +48,52 @@ SYSTEM_PROMPT_ANALISTA = (
     "5. **Pontos de Atencao / Risco de Violino:** Alertas de volatilidade (VIX) ou divergencias entre drivers.\n"
     "Seja conciso e baseie-se estritamente nos numeros fornecidos."
 )
+
+# Prompt de sistema para o chat interativo (conversa livre, sem topicos engessados).
+SYSTEM_PROMPT_CHAT = (
+    "Voce e um estrategista de mesa da B3 conversando diretamente com um trader. "
+    "Responda de forma natural, objetiva e direta exatamente à pergunta feita pelo "
+    "usuario, em portugues. Use como base factual os dados de cotacoes, noticias e "
+    "agenda economica do dia fornecidos no contexto. Nao use listas engessadas de "
+    "5 topicos: converse livremente, seja conciso e va direto ao ponto."
+)
+
+
+def obter_prompt_analista():
+    """Retorna o prompt custom salvo em config.json ou st.session_state, ou o padrao."""
+    try:
+        cfg = carregar_config()
+        custom = cfg.get("prompt_analista_custom")
+        if custom:
+            return custom
+    except Exception:
+        pass
+    if _HAS_STREAMLIT:
+        try:
+            custom = st.session_state.get("prompt_analista_custom")
+            if custom:
+                return custom
+        except Exception:
+            pass
+    return SYSTEM_PROMPT_ANALISTA
+
+
+def salvar_prompt_custom(texto):
+    """Grava prompt_analista_custom no config.json e no st.session_state."""
+    try:
+        cfg = carregar_config()
+        cfg["prompt_analista_custom"] = texto
+        CONFIG_PATH.write_text(
+            json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+    except Exception:
+        return False
+    if _HAS_STREAMLIT:
+        try:
+            st.session_state["prompt_analista_custom"] = texto
+        except Exception:
+            pass
+    return True
 
 # ==========================================
 # CONFIGURAÇÕES DE DIRETÓRIO E OLLAMA
@@ -284,7 +331,7 @@ def buscar_agenda_economica():
 
 def consultar_ollama(dados_json, modelo_nome):
     """Envia o JSON estruturado para o Ollama local agir como analista de mercado."""
-    system_prompt = SYSTEM_PROMPT_ANALISTA
+    system_prompt = obter_prompt_analista()
 
     prompt_usuario = f"Analise os seguintes dados de pré-abertura coletados agora:\n\n{json.dumps(dados_json, indent=2, ensure_ascii=False)}"
 
@@ -313,7 +360,7 @@ def consultar_gemini(dados_json, api_key, modelo_nome):
     try:
         client = genai.Client(api_key=api_key)
 
-        system_instruction = SYSTEM_PROMPT_ANALISTA
+        system_instruction = obter_prompt_analista()
         prompt = (
             "Analise os seguintes dados de pré-abertura coletados agora:\n\n"
             + json.dumps(dados_json, indent=2, ensure_ascii=False)
@@ -433,6 +480,11 @@ def executar():
         tabela_agenda.add_row("-", "-", "Calendário indisponível no momento.", "-", "-", "-")
     console.print(tabela_agenda)
 
+    # Rastreador de noticias: enriquece o payload enviado ao analista.
+    fontes_salvas = carregar_fontes_noticias()
+    noticias = rastrear_noticias_mercado(fontes_salvas)
+    payload_mercado["noticias_rastreadas"] = noticias
+
     # Seleciona o provedor de IA: Gemini (prioritario) ou Ollama (fallback)
     cfg = carregar_config()
     provedor_ia = cfg.get("provedor_ia")
@@ -459,6 +511,7 @@ def executar():
             "cotacoes": payload_mercado["cotacoes"],
             "manchetes_recentes": payload_mercado["manchetes_recentes"],
             "agenda_economica": agenda_para_ia,
+            "noticias_rastreadas": payload_mercado["noticias_rastreadas"],
             "parecer_analista_ia": None,
         }
         with console.status("[bold yellow]Analisando cenario com Google Gemini...[/bold yellow]", spinner="dots"):
@@ -488,6 +541,7 @@ def executar():
             "cotacoes": payload_mercado["cotacoes"],
             "manchetes_recentes": payload_mercado["manchetes_recentes"],
             "agenda_economica": agenda_para_ia,
+            "noticias_rastreadas": payload_mercado["noticias_rastreadas"],
             "parecer_analista_ia": None,
         }
         with console.status(f"[bold yellow]Analisando cenario com modelo local: {modelo_detectado}...[/bold yellow]", spinner="dots"):
@@ -546,7 +600,7 @@ def conversar_com_analista(pergunta, dados_json, historico):
             model=modelo_gemini,
             contents=conteudo_usuario,
             config=genai.types.GenerateContentConfig(
-                system_instruction=SYSTEM_PROMPT_ANALISTA,
+                system_instruction=SYSTEM_PROMPT_CHAT,
                 temperature=0.3,
                 max_output_tokens=800,
             ),
@@ -558,7 +612,7 @@ def conversar_com_analista(pergunta, dados_json, historico):
     if not modelo_ollama:
         raise RuntimeError("Nenhum modelo Ollama disponível em localhost:11434")
     sistema = (
-        SYSTEM_PROMPT_ANALISTA
+        SYSTEM_PROMPT_CHAT
         + "\n\nDados do dia selecionado (JSON):\n"
         + contexto_dados
         + "\n\nHistorico recente da conversa:\n"

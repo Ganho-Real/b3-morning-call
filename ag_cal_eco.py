@@ -95,6 +95,16 @@ FEEDS_RSS_BRASIL = [
     "https://br.investing.com/rss/news.rss",
 ]
 
+# Feeds RSS de mercado global para o rastreador de noticias.
+FEEDS_RSS_MERCADO = [
+    "https://g1.globo.com/dynamo/economia/rss2.xml",
+    "https://finance.yahoo.com/rss/",
+    "https://www.cnnbrasil.com.br/business/feed/",
+]
+
+# Arquivo com fontes de noticias adicionadas pelo usuario.
+FONTE_NOTICIAS_PATH = BASE_DIR / "fontes_noticias.json"
+
 ORDEM_IMPACTO = {"***": 3, "**": 2, "*": 1}
 ESTRELAS_RICH = {"***": "[yellow]***[/yellow]",
                  "**": "[yellow]**[/yellow]",
@@ -292,6 +302,45 @@ def buscar_rss_brasil():
         except Exception:
             continue
     return eventos, f"{fonte} ({len(eventos)})"
+
+
+def carregar_fontes_noticias():
+    """Carrega URLs de fontes de noticias salvas pelo usuario."""
+    return _carregar_json(FONTE_NOTICIAS_PATH, [])
+
+
+def salvar_fontes_noticias(fontes):
+    """Salva URLs de fontes de noticias do usuario."""
+    _salvar_json(FONTE_NOTICIAS_PATH, fontes)
+
+
+def rastrear_noticias_mercado(fontes_extras=None):
+    """Varre feeds RSS de mercado (G1, Yahoo, CNN Brasil e URLs extras).
+
+    Retorna lista de dicts: {titulo, link, fonte, data}. Cada fonte e isolada
+    por try/except para nao travar o rastreador quando uma cai.
+    """
+    noticias = []
+    urls = list(FEEDS_RSS_MERCADO) + (fontes_extras or [])
+    for url in urls:
+        try:
+            feed = feedparser.parse(url)
+            try:
+                nome_feed = feed.feed.get("title", "") or url
+            except Exception:
+                nome_feed = url
+            for entry in feed.entries[:8]:
+                noticias.append(
+                    {
+                        "titulo": entry.get("title", "") or "",
+                        "link": entry.get("link", "") or "",
+                        "fonte": nome_feed,
+                        "data": entry.get("published") or entry.get("updated") or "",
+                    }
+                )
+        except Exception:
+            continue
+    return noticias
 
 
 # ---------------------------------------------------------------------------

@@ -23,7 +23,15 @@ from morning_call_ai import (
     data_por_extenso,
     executar as executar_morning_call,
     SYSTEM_PROMPT_ANALISTA,
+    SYSTEM_PROMPT_CHAT,
+    obter_prompt_analista,
+    salvar_prompt_custom,
     conversar_com_analista,
+)
+from ag_cal_eco import (
+    carregar_fontes_noticias,
+    salvar_fontes_noticias,
+    rastrear_noticias_mercado,
 )
 
 st.set_page_config(page_title="Morning Call B3", layout="wide", initial_sidebar_state="expanded")
@@ -389,12 +397,16 @@ def fig_ranking(dados):
     rows.sort(key=lambda r: (r["variacao"] is None, r["variacao"] or -999), reverse=True)
 
     cores = [COR_ALTA if (r["variacao"] or 0) > 0 else COR_BAIXA for r in rows]
+    valores = [r["variacao"] or 0 for r in rows]
     fig = go.Figure(
         go.Bar(
-            x=[r["variacao"] or 0 for r in rows],
+            x=valores,
             y=[r["ativo"] for r in rows],
             orientation="h",
             marker_color=cores,
+            text=[f"{v:+.2f}%" for v in valores],
+            textposition="auto",
+            textfont=dict(color="white", size=13),
             hovertemplate="%{y}: %{x:+.2f}%<extra></extra>",
         )
     )
@@ -411,6 +423,119 @@ def fig_ranking(dados):
         title=dict(text="Ranking de variação dos ativos (maior → menor)", x=0.02),
     )
     return fig, rows
+
+
+def mapa_interativo_html(dados):
+    """HTML com Plotly JS: mapa-mundi + lista lateral sincronizada por hover."""
+    grupos = {}
+    for cat, itens in dados["cotacoes"].items():
+        for nome, v in itens.items():
+            pais = PAIS_POR_ATIVO.get(nome)
+            if pais:
+                grupos.setdefault(pais, []).append((nome, v))
+
+    pontos = []
+    for pais, ativos in grupos.items():
+        la, lo = PAIS_COORDS[pais]
+        v = ativos[0][1]
+        var = v["variacao_percentual"] or 0
+        if var > 0:
+            cor = COR_ALTA_EMERALDA
+        elif var < 0:
+            cor = COR_BAIXA_CORAL
+        else:
+            cor = "#94a3b8"
+        pontos.append(
+            {
+                "pais": pais,
+                "lat": la,
+                "lon": lo,
+                "cor": cor,
+                "ativo": ativos[0][0],
+                "preco": v["ultimo_preco"],
+                "var": var,
+            }
+        )
+
+    traces = []
+    linhas_html = []
+    for i, p in enumerate(pontos):
+        if p["preco"] is not None:
+            texto = f"{p['pais']} — {p['ativo']}: {p['preco']:,.2f} ({p['var']:+.2f}%)"
+        else:
+            texto = f"{p['pais']} — sem dados"
+        traces.append(
+            {
+                "lat": [p["lat"]],
+                "lon": [p["lon"]],
+                "mode": "markers",
+                "marker": {"size": 13, "color": p["cor"]},
+                "text": texto,
+                "hoverinfo": "text",
+                "name": p["pais"],
+            }
+        )
+        classe = "alta" if (p["var"] or 0) > 0 else ("baixa" if (p["var"] or 0) < 0 else "neutro")
+        preco = f"{p['preco']:,.2f}" if p["preco"] is not None else "N/D"
+        var = f"{p['var']:+.2f}%" if p["var"] is not None else "N/D"
+        tooltip = f"{p['pais']} — {p['ativo']}: {preco} ({var})"
+        linhas_html.append(
+            "<div class='linha' data-idx='{}' title='{}'>"
+            "<span class='nome'>{}</span>"
+            "<span class='ativo'>{}</span>"
+            "<span class='var {}'>{}</span>"
+            "</div>".format(i, tooltip, p["pais"], p["ativo"], classe, var)
+        )
+
+    lista_html = "".join(linhas_html)
+    traces_json = json.dumps(traces)
+
+    html = (
+        "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+        "<script src='https://cdn.plot.ly/plotly-2.27.0.min.js' crossorigin='anonymous'></script>"
+        "<style>"
+        "body{margin:0;font-family:system-ui,sans-serif;background:#0d0d0d;color:#f0efec}"
+        ".container{display:flex;height:620px}"
+        "#mapa{flex:3;height:100%}"
+        ".lista{flex:1;height:100%;overflow-y:auto;border-left:1px solid #2c2c2a;padding:10px}"
+        ".linha{display:flex;justify-content:space-between;padding:6px 8px;border-radius:6px;cursor:pointer}"
+        ".linha:hover{background:#131a2a}"
+        ".nome{font-weight:600}"
+        ".var.alta{color:#10B981}"
+        ".var.baixa{color:#EF4444}"
+        ".var.neutro{color:#94a3b8}"
+        "#tooltip{position:fixed;top:10px;right:10px;background:#131a2a;border:1px solid #3987e5;"
+        "padding:8px 12px;border-radius:6px;display:none;z-index:10;font-size:13px}"
+        "</style></head><body>"
+        "<div id='tooltip'></div>"
+        "<div class='container'><div id='mapa'></div><div class='lista' id='lista'>__LISTA__</div></div>"
+        "<script>"
+        "var traces = __TRACES__;"
+        "var layout = {template:'plotly_dark',paper_bgcolor:'#0d0d0d',plot_bgcolor:'#0d0d0d',"
+        "font:{color:'#f0efec',size:12},margin:{l:0,r:0,t:28,b:0},showlegend:false,"
+        "geo:{projection:{type:'natural earth'},showland:true,landcolor:'#131a2a',"
+        "subunitcolor:'#2c2c2a',showcountries:true,showocean:true,oceancolor:'#0d0d0d',"
+        "lakecolor:'#0d0d0d'},title:{text:'Mapa-mund - ativos monitorados',x:0.02}};"
+        "Plotly.newPlot('mapa', traces, layout, {responsive:true});"
+        "function destacar(i){"
+        "  Plotly.restyle('mapa', {marker:{size:26,line:{width:4,color:'#FFD700'}}}, [i]);"
+        "  var tr = traces[i];"
+        "  var tt = document.getElementById('tooltip');"
+        "  tt.style.display = 'block';"
+        "  tt.textContent = tr.name + ' — ' + tr.text;"
+        "}"
+        "function restaurar(i){"
+        "  Plotly.restyle('mapa', {marker:{size:13,line:{width:0}}}, [i]);"
+        "  document.getElementById('tooltip').style.display = 'none';"
+        "}"
+        "var els = document.querySelectorAll('.linha');"
+        "els.forEach(function(el){"
+        "  el.addEventListener('mouseover', function(){ destacar(el.getAttribute('data-idx')); });"
+        "  el.addEventListener('mouseout', function(){ restaurar(el.getAttribute('data-idx')); });"
+        "});"
+        "</script></body></html>"
+    )
+    return html.replace("__LISTA__", lista_html).replace("__TRACES__", traces_json)
 
 
 # ----------------------------- UI -----------------------------
@@ -433,7 +558,7 @@ with st.sidebar:
     st.divider()
     pagina = st.radio(
         "Navegação",
-        ["Visão Geral", "Ranking", "Agenda Econômica", "Análise da Inteligência", "Histórico"],
+        ["Visão Geral", "Ranking", "Agente Rastreador Econômico", "Análise da Inteligência", "Histórico"],
         label_visibility="collapsed",
     )
     st.divider()
@@ -457,7 +582,7 @@ with st.sidebar:
     )
 
     # Filtros da agenda (so aparecem na pagina correspondente)
-    if pagina == "Agenda Econômica" and dados:
+    if pagina == "Agente Rastreador Econômico" and dados:
         st.divider()
         agenda = dados.get("agenda_economica", [])
         if agenda:
@@ -509,25 +634,7 @@ if pagina == "Visão Geral":
             else:
                 st.metric(rotulo, "N/D")
     st.divider()
-    col_mapa, col_tabela = st.columns([3, 2])
-    with col_mapa:
-        st.plotly_chart(fig_mapa(dados), width="stretch")
-    with col_tabela:
-        st.subheader("Todas as cotações")
-        linhas = []
-        for cat, itens in dados["cotacoes"].items():
-            for nome, v in itens.items():
-                delta, _ = delta_label(v["variacao_percentual"])
-                linhas.append(
-                    {
-                        "Categoria": cat,
-                        "Ativo": nome,
-                        "Ticker": v["ticker"],
-                        "Preço": f"{v['ultimo_preco']:,.2f}" if v["ultimo_preco"] is not None else "N/D",
-                        "Variação": delta,
-                    }
-                )
-        st.dataframe(linhas, width="stretch", hide_index=True)
+    st.components.v1.html(mapa_interativo_html(dados), height=640, scrolling=False)
 
 elif pagina == "Ranking":
     fig, rows = fig_ranking(dados)
@@ -548,10 +655,10 @@ elif pagina == "Ranking":
         hide_index=True,
     )
 
-elif pagina == "Agenda Econômica":
+elif pagina == "Agente Rastreador Econômico":
     hoje = datetime.now(BR_TZ)
     data_extenso = dados.get("agenda_data_extenso") or data_por_extenso(hoje)
-    st.subheader(f"Agenda Econômica — {data_extenso}")
+    st.subheader(f"Agente Rastreador Econômico — {data_extenso}")
     fontes = dados.get("fontes_consultadas", [])
     if fontes:
         st.caption("Fontes da coleta: " + "  |  ".join(fontes))
@@ -577,6 +684,7 @@ elif pagina == "Agenda Econômica":
                 "Fonte": e.get("fonte", "-"),
             }
         )
+    st.markdown("#### 📅 Calendário Econômico do Dia")
     if linhas:
         st.dataframe(
             linhas,
@@ -585,6 +693,40 @@ elif pagina == "Agenda Econômica":
         )
     else:
         st.info("Sem eventos econômicos agendados para hoje com esses filtros.")
+
+    st.divider()
+    st.markdown("#### 🗞️ Caçador de Notícias do Mercado")
+    col_fonte, col_botao = st.columns([4, 1])
+    with col_fonte:
+        nova_fonte = st.text_input(
+            "Adicionar fonte de notícias (URL/RSS)",
+            placeholder="https://exemplo.com/feed",
+            key="nova_fonte_rss",
+        )
+    with col_botao:
+        adicionar = st.button("Adicionar Fonte", width="stretch")
+    if adicionar and nova_fonte:
+        fontes_salvas = carregar_fontes_noticias()
+        if nova_fonte not in fontes_salvas:
+            fontes_salvas.append(nova_fonte)
+            salvar_fontes_noticias(fontes_salvas)
+            st.success("Fonte adicionada.")
+        else:
+            st.info("Fonte já cadastrada.")
+    fontes_usuario = carregar_fontes_noticias()
+    with st.spinner("Rastreando notícias do mercado..."):
+        noticias = rastrear_noticias_mercado(fontes_usuario)
+    if noticias:
+        for n in noticias[:20]:
+            titulo = n["titulo"]
+            link = n["link"]
+            fonte = n["fonte"]
+            if link:
+                st.markdown(f"- [{titulo}]({link})  _{fonte}_")
+            else:
+                st.markdown(f"- {titulo}  _{fonte}_")
+    else:
+        st.info("Nenhuma notícia capturada no momento.")
 
 elif pagina == "Análise da Inteligência":
     st.subheader("Análise da Inteligência")
@@ -614,11 +756,19 @@ elif pagina == "Análise da Inteligência":
     st.markdown(corpo if corpo else "_Parecer sem conteúdo disponível._")
 
     st.divider()
-    with st.expander("🔍 Ver Prompt e Dados (JSON) enviados à Inteligência"):
-        st.markdown("**System prompt do analista:**")
-        st.code(SYSTEM_PROMPT_ANALISTA, language="text")
-        st.markdown("**Dados enviados (JSON do dia selecionado):**")
-        st.code(json.dumps(dados, indent=2, ensure_ascii=False), language="json")
+    with st.expander("⚙️ Editar Prompt do Analista"):
+        prompt_atual = obter_prompt_analista()
+        prompt_editado = st.text_area(
+            "System prompt do analista (editável)",
+            value=prompt_atual,
+            height=260,
+            key="prompt_analista_editor",
+        )
+        if st.button("Salvar Prompt", width="stretch"):
+            if salvar_prompt_custom(prompt_editado):
+                st.success("Prompt salvo. Ele sera usado no parecer e no chat.")
+            else:
+                st.error("Não foi possível salvar o prompt.")
 
     st.divider()
     st.markdown("### 💬 Conversar com o Analista sobre o Cenário de Hoje")
