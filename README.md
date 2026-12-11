@@ -36,6 +36,7 @@ Placar de viés do Mini Índice (WIN) e Mini Dólar (WDO), seguido do parecer in
 - **Histórico automático em JSON** (`historico_json/`): cada execução grava um pano (`panorama_YYYY-MM-DD_HH-MM-SS.json`) com cotações, agenda, parecer e fontes consultadas.
 - **Interface de terminal** (`iniciar.py` / `iniciar.bat`): menu interativo que mantém o terminal visível, com saldo ao vivo via MT5 e ordem só após risco PASS + confirmação do usuário.
 - **Painel web interativo** (`app_web.py`): dashboard Streamlit em tema dark (Plotly) com mapa-múndi, ranking de variação, página de agenda com filtros e página de parecer da IA.
+- **Barra de cotações ao vivo** (`app_web.py`, `render_barra_ao_vivo`): dois cartões no topo da Visão Geral (IBOV/WIN e Dólar Comercial / WDO) com preço e variação em tempo real via `yfinance`, atualizados a cada 30s com `@st.fragment`, status do pregão (09h00–18h25 BRT) e referências EWZ/DXY.
 
 ---
 
@@ -72,6 +73,7 @@ Placar de viés do Mini Índice (WIN) e Mini Dólar (WDO), seguido do parecer in
 ```
 007_Projeto_B3_MorningCall/
 ├── README.md                      # Este arquivo
+├── HISTORICO_CONSTRUCAO.md        # Registro das alterações feitas no projeto
 ├── iniciar.py                     # Orquestrador e menu interativo do terminal
 ├── iniciar.bat                    # Inicializa o terminal (cmd /K + pause)
 ├── morning_call_ai.py             # Coleta de cotações, agenda (via ag_cal_eco) e parecer IA; salva panorama JSON
