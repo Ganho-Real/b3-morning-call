@@ -7,6 +7,7 @@ morning_call_ai.py — apenas reusa as funções e dados deles.
 """
 import json
 import re
+import textwrap
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -229,7 +230,7 @@ def render_barra_ao_vivo():
     col1, col2 = st.columns(2)
     with col1:
         st.markdown(
-            f"""
+            textwrap.dedent(f"""
             <div class="ao-vivo-card">
                 <p class="ao-vivo-titulo">ÍNDICE B3 — IBOV / WIN</p>
                 <p class="ao-vivo-valor" style="font-size: 46px; font-weight: 800; line-height: 1.15; margin: 6px 0;">{preco_ibov:,.2f} pts</p>
@@ -238,7 +239,7 @@ def render_barra_ao_vivo():
                 {ref_ewz_html}
                 <p class="ao-vivo-atualizado">Atualizado: {ibov['horario']}</p>
             </div>
-            """,
+            """),
             unsafe_allow_html=True,
         )
 
@@ -442,7 +443,7 @@ with st.sidebar:
     else:
         selecionado = None
     st.divider()
-    if st.button("Atualizar dados agora (rodar Morning Call)", use_container_width=True):
+    if st.button("Atualizar dados agora (rodar Morning Call)", width="stretch"):
         with st.spinner("Coletando cotações, agenda e gerando parecer de IA..."):
             try:
                 executar_morning_call()
@@ -508,7 +509,7 @@ if pagina == "Visão Geral":
     st.divider()
     col_mapa, col_tabela = st.columns([3, 2])
     with col_mapa:
-        st.plotly_chart(fig_mapa(dados), use_container_width=True)
+        st.plotly_chart(fig_mapa(dados), width="stretch")
     with col_tabela:
         st.subheader("Todas as cotações")
         linhas = []
@@ -524,11 +525,11 @@ if pagina == "Visão Geral":
                         "Variação": delta,
                     }
                 )
-        st.dataframe(linhas, use_container_width=True, hide_index=True)
+        st.dataframe(linhas, width="stretch", hide_index=True)
 
 elif pagina == "Ranking":
     fig, rows = fig_ranking(dados)
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
     st.subheader("Tabela de ranking")
     st.dataframe(
         [
@@ -541,7 +542,7 @@ elif pagina == "Ranking":
             }
             for r in rows
         ],
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
@@ -577,7 +578,7 @@ elif pagina == "Agenda Econômica":
     if linhas:
         st.dataframe(
             linhas,
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
     else:
@@ -617,7 +618,7 @@ elif pagina == "Histórico":
                 {"Arquivo": a.name, "Data/Hora": a.stem.replace("panorama_", "").replace("_", " ")}
                 for a in arquivos
             ],
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
     else:
