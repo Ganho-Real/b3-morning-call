@@ -462,6 +462,7 @@ def mapa_interativo_html(dados):
                 "preco": v["ultimo_preco"],
                 "var": var,
                 "classe": classe,
+                "cor": cor,
             }
         )
 
@@ -470,7 +471,7 @@ def mapa_interativo_html(dados):
             lat=lat,
             lon=lon,
             mode="markers",
-            marker=dict(size=13, color=[p["cor"] for p in pontos]),
+            marker=dict(size=13, color=[p.get("cor", "#10B981" if p.get("var", 0) >= 0 else "#EF4444") for p in pontos]),
             text=texto,
             hoverinfo="text",
             name="Ativos",
