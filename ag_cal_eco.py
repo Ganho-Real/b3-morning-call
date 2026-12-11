@@ -18,6 +18,9 @@ from difflib import SequenceMatcher
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
+from urllib.parse import urlparse
+import socket
+import ipaddress
 
 import feedparser
 import requests
@@ -104,6 +107,34 @@ FEEDS_RSS_MERCADO = [
 
 # Arquivo com fontes de noticias adicionadas pelo usuario.
 FONTE_NOTICIAS_PATH = BASE_DIR / "fontes_noticias.json"
+
+# Redes bloqueadas para evitar SSRF ao buscar feeds adicionados pelo usuario.
+_PRIVADOS = [
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("fe80::/10"),
+    ipaddress.ip_network("fc00::/7"),
+]
+
+
+def _url_seguro(url):
+    """Valida esquema e destino da URL para evitar requisicoes a locais/privados (SSRF)."""
+    try:
+        partes = urlparse(url.strip())
+        if partes.scheme not in ("http", "https"):
+            return False
+        host = partes.hostname
+        if not host:
+            return False
+        ip = socket.gethostbyname(host)
+        endereco = ipaddress.ip_address(ip)
+        return not any(endereco in rede for rede in _PRIVADOS)
+    except Exception:
+        return False
 
 ORDEM_IMPACTO = {"***": 3, "**": 2, "*": 1}
 ESTRELAS_RICH = {"***": "[yellow]***[/yellow]",
@@ -321,7 +352,7 @@ def rastrear_noticias_mercado(fontes_extras=None):
     por try/except para nao travar o rastreador quando uma cai.
     """
     noticias = []
-    urls = list(FEEDS_RSS_MERCADO) + (fontes_extras or [])
+    urls = [u for u in list(FEEDS_RSS_MERCADO) + (fontes_extras or []) if _url_seguro(u)]
     for url in urls:
         try:
             feed = feedparser.parse(url)

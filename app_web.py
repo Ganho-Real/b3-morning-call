@@ -32,6 +32,7 @@ from ag_cal_eco import (
     carregar_fontes_noticias,
     salvar_fontes_noticias,
     rastrear_noticias_mercado,
+    _url_seguro,
 )
 
 st.set_page_config(page_title="Morning Call B3", layout="wide", initial_sidebar_state="expanded")
@@ -706,22 +707,27 @@ elif pagina == "Agente Rastreador Econômico":
     with col_botao:
         adicionar = st.button("Adicionar Fonte", width="stretch")
     if adicionar and nova_fonte:
-        fontes_salvas = carregar_fontes_noticias()
-        if nova_fonte not in fontes_salvas:
-            fontes_salvas.append(nova_fonte)
-            salvar_fontes_noticias(fontes_salvas)
-            st.success("Fonte adicionada.")
+        if not _url_seguro(nova_fonte):
+            st.error(
+                "URL não permitida: use http/https e não aponte para endereços locais ou privados."
+            )
         else:
-            st.info("Fonte já cadastrada.")
+            fontes_salvas = carregar_fontes_noticias()
+            if nova_fonte not in fontes_salvas:
+                fontes_salvas.append(nova_fonte)
+                salvar_fontes_noticias(fontes_salvas)
+                st.success("Fonte adicionada.")
+            else:
+                st.info("Fonte já cadastrada.")
     fontes_usuario = carregar_fontes_noticias()
     with st.spinner("Rastreando notícias do mercado..."):
         noticias = rastrear_noticias_mercado(fontes_usuario)
     if noticias:
         for n in noticias[:20]:
-            titulo = n["titulo"]
+            titulo = n["titulo"].replace("[", "\\[").replace("]", "\\]")
             link = n["link"]
             fonte = n["fonte"]
-            if link:
+            if link and link.startswith(("http://", "https://")):
                 st.markdown(f"- [{titulo}]({link})  _{fonte}_")
             else:
                 st.markdown(f"- {titulo}  _{fonte}_")
