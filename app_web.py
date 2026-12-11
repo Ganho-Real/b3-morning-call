@@ -1,0 +1,434 @@
+"""Dashboard web do Morning Call B3 (Streamlit + Plotly).
+
+Lê os panos salvos em historico_json/ pelo iniciar.py / morning_call_ai.py e
+exibe: KPIs de pré-abertura, mapa-múndi dos ativos, ranking de variações,
+agenda econômica e o parecer do analista de IA. Não altera iniciar.py nem
+morning_call_ai.py — apenas reusa as funções e dados deles.
+"""
+import json
+import re
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import plotly.graph_objects as go
+import streamlit as st
+
+from morning_call_ai import (
+    HISTORICO_DIR,
+    ATIVOS,
+    MOEDAS,
+    data_por_extenso,
+    executar as executar_morning_call,
+)
+
+st.set_page_config(page_title="Morning Call B3", layout="wide", initial_sidebar_state="expanded")
+
+st.markdown(
+    """
+    <style>
+    .vies-card {
+        border: 1px solid rgba(255, 255, 255, 0.10);
+        border-radius: 8px;
+        padding: 12px 16px;
+        background: #131a2a;
+    }
+    .vies-titulo {
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: #94a3b8;
+        margin: 0 0 6px 0;
+    }
+    .vies-valor {
+        font-size: 20px;
+        font-weight: 700;
+        margin: 0;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+BR_TZ = ZoneInfo("America/Sao_Paulo")
+
+# Um ponto por país no mapa (1 única série = identidade de país; sem legenda por país).
+PAIS_COORDS = {
+    "Estados Unidos": (37.0902, -95.7129),
+    "Japão": (36.2048, 138.2529),
+    "Alemanha": (51.1657, 10.4515),
+    "Reino Unido": (55.3781, -3.4360),
+    "China": (35.8617, 104.1954),
+    "Brasil": (-14.2350, -51.9253),
+    "México": (23.6345, -102.5528),
+    "África do Sul": (-30.5595, 22.9375),
+    "Suíça": (46.8182, 8.2275),
+    "Hong Kong": (22.3193, 114.1694),
+}
+
+PAIS_POR_ATIVO = {
+    "S&P 500 Futuro": "Estados Unidos",
+    "Nasdaq 100 Futuro": "Estados Unidos",
+    "Índice VIX (Medo)": "Estados Unidos",
+    "Russell 2000 Futuro": "Estados Unidos",
+    "Petróleo WTI": "Estados Unidos",
+    "Índice DXY (Dólar Global)": "Estados Unidos",
+    "US 10Y (Treasury EUA)": "Estados Unidos",
+    "Petróleo Brent": "Reino Unido",
+    "Ouro": "Suíça",
+    "Nikkei 225 (Japão)": "Japão",
+    "Hang Seng (Hong Kong)": "Hong Kong",
+    "DAX (Alemanha)": "Alemanha",
+    "FTSE 100 (Reino Unido)": "Reino Unido",
+    "Xangai Composite (China)": "China",
+    "Euro Stoxx 50": "Alemanha",
+    "Vale (ADR NYSE)": "Brasil",
+    "Petrobras (ADR NYSE)": "Brasil",
+    "EWZ (ETF Brasil EUA)": "Brasil",
+    "Dólar vs Peso Mexicano": "México",
+    "Dólar vs Rand Sul-Africano": "África do Sul",
+}
+
+COR_ALTA = "#0ca30c"   # status good (dark, >= 3:1) — sempre com label textual
+COR_BAIXA = "#d03b3b"  # status critical (dark, >= 3:1) — sempre com label textual
+COR_SERIE = "#3987e5"  # categorical slot 1, dark mode
+
+
+def listar_historicos():
+    if not HISTORICO_DIR.exists():
+        return []
+    return sorted(HISTORICO_DIR.glob("panorama_*.json"), reverse=True)
+
+
+def carregar(caminho=None):
+    arquivos = listar_historicos()
+    if not arquivos:
+        return None, []
+    alvo = Path(caminho) if caminho else arquivos[0]
+    return json.loads(alvo.read_text(encoding="utf-8")), arquivos
+
+
+def achar(dados, nome):
+    for itens in (dados or {}).get("cotacoes", {}).values():
+        if nome in itens:
+            return itens[nome]
+    return None
+
+
+def delta_label(var):
+    if var is None:
+        return "N/D", "#94a3b8"
+    if var > 0.05:
+        return f"+{var:.2f}% (alta)", COR_ALTA
+    if var < -0.05:
+        return f"{var:.2f}% (baixa)", COR_BAIXA
+    return f"{var:+.2f}% (lateral)", "#94a3b8"
+
+
+def limpar_estrelas(s):
+    s = re.sub(r"\[.*?\]", "", s or "")
+    s = s.replace("***", "Alto").replace("**", "Médio").replace("*", "Baixo").strip()
+    return s or "-"
+
+
+def extrair_vies(texto):
+    if not texto:
+        return None, None
+    linhas = texto.splitlines()
+    win = next((l for l in linhas if "MINI INDICE" in l), None)
+    wdo = next((l for l in linhas if "MINI DÓLAR" in l or "MINI DOLAR" in l), None)
+    return win, wdo
+
+
+def fig_mapa(dados):
+    grupos = {}
+    for itens in dados["cotacoes"].values():
+        for nome, v in itens.items():
+            pais = PAIS_POR_ATIVO.get(nome)
+            if pais:
+                grupos.setdefault(pais, []).append((nome, v))
+
+    lat, lon, texto, cores = [], [], [], []
+    for pais, ativos in grupos.items():
+        la, lo = PAIS_COORDS[pais]
+        lat.append(la)
+        lon.append(lo)
+        linhas = [
+            f"{nome}: {v['ultimo_preco']:,.2f} ({v['variacao_percentual']:+.2f}%)"
+            for nome, v in ativos
+        ]
+        texto.append(f"<b>{pais}</b><br>" + "<br>".join(linhas))
+        cores.append(COR_SERIE)
+
+    fig = go.Figure(
+        go.Scattergeo(
+            lat=lat,
+            lon=lon,
+            mode="markers",
+            marker=dict(size=13, color=cores),
+            hovertemplate="%{text}<extra></extra>",
+            text=texto,
+            name="Ativos",
+        )
+    )
+    fig.update_geos(
+        projection_type="natural earth",
+        showland=True,
+        landcolor="#131a2a",
+        subunitcolor="#2c2c2a",
+        showcountries=True,
+        showocean=True,
+        oceancolor="#0d0d0d",
+        lakecolor="#0d0d0d",
+    )
+    fig.update_layout(
+        template="plotly_dark",
+        paper_bgcolor="#0d0d0d",
+        plot_bgcolor="#0d0d0d",
+        font=dict(color="#f0efec", size=12),
+        margin=dict(l=0, r=0, t=28, b=0),
+        height=560,
+        showlegend=False,
+        title=dict(text="Mapa-múndi — ativos monitorados (clique para ver valores)", x=0.02),
+    )
+    return fig
+
+
+def fig_ranking(dados):
+    rows = []
+    for cat, itens in dados["cotacoes"].items():
+        for nome, v in itens.items():
+            rows.append(
+                {
+                    "categoria": cat,
+                    "ativo": nome,
+                    "ticker": v["ticker"],
+                    "preco": v["ultimo_preco"],
+                    "variacao": v["variacao_percentual"],
+                }
+            )
+    rows.sort(key=lambda r: (r["variacao"] is None, r["variacao"] or -999), reverse=True)
+
+    cores = [COR_ALTA if (r["variacao"] or 0) > 0 else COR_BAIXA for r in rows]
+    fig = go.Figure(
+        go.Bar(
+            x=[r["variacao"] or 0 for r in rows],
+            y=[r["ativo"] for r in rows],
+            orientation="h",
+            marker_color=cores,
+            hovertemplate="%{y}: %{x:+.2f}%<extra></extra>",
+        )
+    )
+    fig.update_layout(
+        template="plotly_dark",
+        paper_bgcolor="#0d0d0d",
+        plot_bgcolor="#0d0d0d",
+        font=dict(color="#f0efec", size=12),
+        margin=dict(l=10, r=10, t=28, b=40),
+        height=420,
+        showlegend=False,
+        xaxis=dict(title="Variação do dia (%)", gridcolor="#2c2c2a", zerolinecolor="#64748b"),
+        yaxis=dict(autorange="reversed", gridcolor="#2c2c2a"),
+        title=dict(text="Ranking de variação dos ativos (maior → menor)", x=0.02),
+    )
+    return fig, rows
+
+
+# ----------------------------- UI -----------------------------
+
+dados, arquivos = carregar()
+
+with st.sidebar:
+    st.title("Morning Call B3")
+    st.caption("Ecossistema de análise pré-abertura • B3")
+    st.divider()
+    pagina = st.radio(
+        "Navegação",
+        ["Visão Geral", "Ranking", "Agenda Econômica", "Parecer da IA", "Histórico"],
+        label_visibility="collapsed",
+    )
+    st.divider()
+    if arquivos:
+        nomes = [a.name for a in arquivos]
+        idx = 0
+        selecionado = st.selectbox("Pano de dados", nomes, index=0)
+        dados, _ = carregar(Path(HISTORICO_DIR, selecionado))
+    else:
+        selecionado = None
+    st.divider()
+    if st.button("Atualizar dados agora (rodar Morning Call)", use_container_width=True):
+        with st.spinner("Coletando cotações, agenda e gerando parecer de IA..."):
+            executar_morning_call()
+        st.rerun()
+    st.caption(
+        f"Último pano: {selecionado}" if selecionado else "Sem pano de dados disponível."
+    )
+
+    # Filtros da agenda (so aparecem na pagina correspondente)
+    if pagina == "Agenda Econômica" and dados:
+        st.divider()
+        agenda = dados.get("agenda_economica", [])
+        if agenda:
+            moedas_opcoes = ["Todos"] + sorted(
+                {e.get("moeda", "") for e in agenda if e.get("moeda")}
+            )
+            st.selectbox(
+                "Moeda/Pais",
+                moedas_opcoes,
+                index=0,
+                key="filtro_moeda",
+            )
+            st.selectbox(
+                "Importancia",
+                ["Todas", "Somente Alto Impacto (***)"],
+                index=0,
+                key="filtro_imp",
+            )
+        else:
+            st.selectbox("Moeda/Pais", ["Todos"], index=0, key="filtro_moeda")
+            st.selectbox("Importancia", ["Todas"], index=0, key="filtro_imp")
+
+if dados is None:
+    st.warning("Nenhum pano de dados encontrado em historico_json/. Execute o Morning Call pelo menu (opção 1) ou pelo botão acima.")
+    st.stop()
+
+hora = dados.get("data_hora_brasilia", "")
+modelo = dados.get("modelo_ia_utilizado", "-")
+st.title("Morning Call B3 — Pré-Abertura")
+st.caption(f"Pano: {hora}  •  Modelo de IA: {modelo}")
+
+if pagina == "Visão Geral":
+    destaques = [
+        ("S&P 500 Futuro", "S&P 500"),
+        ("Nasdaq 100 Futuro", "Nasdaq 100"),
+        ("Índice DXY (Dólar Global)", "DXY"),
+        ("US 10Y (Treasury EUA)", "Treasury 10Y"),
+        ("Índice VIX (Medo)", "VIX"),
+        ("Ouro", "Ouro"),
+    ]
+    cols = st.columns(len(destaques))
+    for col, (nome, rotulo) in zip(cols, destaques):
+        v = achar(dados, nome)
+        with col:
+            if v:
+                delta, cor = delta_label(v["variacao_percentual"])
+                st.metric(rotulo, f"{v['ultimo_preco']:,.2f}", delta=delta)
+            else:
+                st.metric(rotulo, "N/D")
+    st.divider()
+    col_mapa, col_tabela = st.columns([3, 2])
+    with col_mapa:
+        st.plotly_chart(fig_mapa(dados), use_container_width=True)
+    with col_tabela:
+        st.subheader("Todas as cotações")
+        linhas = []
+        for cat, itens in dados["cotacoes"].items():
+            for nome, v in itens.items():
+                delta, _ = delta_label(v["variacao_percentual"])
+                linhas.append(
+                    {
+                        "Categoria": cat,
+                        "Ativo": nome,
+                        "Ticker": v["ticker"],
+                        "Preço": f"{v['ultimo_preco']:,.2f}" if v["ultimo_preco"] is not None else "N/D",
+                        "Variação": delta,
+                    }
+                )
+        st.dataframe(linhas, use_container_width=True, hide_index=True)
+
+elif pagina == "Ranking":
+    fig, rows = fig_ranking(dados)
+    st.plotly_chart(fig, use_container_width=True)
+    st.subheader("Tabela de ranking")
+    st.dataframe(
+        [
+            {
+                "Ativo": r["ativo"],
+                "Ticker": r["ticker"],
+                "Categoria": r["categoria"],
+                "Preço": f"{r['preco']:,.2f}" if r["preco"] is not None else "N/D",
+                "Variação": f"{r['variacao']:+.2f}%",
+            }
+            for r in rows
+        ],
+        use_container_width=True,
+        hide_index=True,
+    )
+
+elif pagina == "Agenda Econômica":
+    hoje = datetime.now(BR_TZ)
+    data_extenso = dados.get("agenda_data_extenso") or data_por_extenso(hoje)
+    st.subheader(f"Agenda Econômica — {data_extenso}")
+    fontes = dados.get("fontes_consultadas", [])
+    if fontes:
+        st.caption("Fontes da coleta: " + "  |  ".join(fontes))
+    agenda = dados.get("agenda_economica", [])
+    filtro_moeda = st.session_state.get("filtro_moeda", "Todos")
+    filtro_imp = st.session_state.get("filtro_imp", "Todas")
+    linhas = []
+    for e in agenda:
+        moeda = e.get("moeda", "")
+        if filtro_moeda != "Todos" and moeda != filtro_moeda:
+            continue
+        importancia = limpar_estrelas(e.get("estrelas", ""))
+        if filtro_imp == "Somente Alto Impacto (***)" and importancia != "Alto":
+            continue
+        linhas.append(
+            {
+                "Hora": e["horario"],
+                "Moeda": moeda,
+                "Evento": e["evento"],
+                "Importância": importancia,
+                "Projeção": e["forecast"],
+                "Anterior": e["previous"],
+                "Fonte": e.get("fonte", "-"),
+            }
+        )
+    if linhas:
+        st.dataframe(
+            linhas,
+            use_container_width=True,
+            hide_index=True,
+        )
+    else:
+        st.info("Sem eventos econômicos agendados para hoje com esses filtros.")
+
+elif pagina == "Parecer da IA":
+    parecer = dados.get("parecer_analista_ia") or ""
+    win, wdo = extrair_vies(parecer)
+    c1, c2 = st.columns(2)
+    with c1:
+        if win:
+            st.markdown(
+                f'<div class="vies-card"><p class="vies-titulo">Mini Índice (WIN)</p>'
+                f'<p class="vies-valor">{win.split(":", 1)[-1].strip()}</p></div>',
+                unsafe_allow_html=True,
+            )
+    with c2:
+        if wdo:
+            st.markdown(
+                f'<div class="vies-card"><p class="vies-titulo">Mini Dólar (WDO)</p>'
+                f'<p class="vies-valor">{wdo.split(":", 1)[-1].strip()}</p></div>',
+                unsafe_allow_html=True,
+            )
+    st.divider()
+    corpo = parecer
+    for alvo in (win, wdo):
+        if alvo:
+            corpo = corpo.replace(alvo, "", 1)
+    corpo = re.sub(r"^={5,}\s*", "", corpo, flags=re.M).strip()
+    st.markdown(corpo if corpo else "_Parecer sem conteúdo disponível._")
+
+elif pagina == "Histórico":
+    st.subheader("Panos salvos")
+    if arquivos:
+        st.dataframe(
+            [
+                {"Arquivo": a.name, "Data/Hora": a.stem.replace("panorama_", "").replace("_", " ")}
+                for a in arquivos
+            ],
+            use_container_width=True,
+            hide_index=True,
+        )
+    else:
+        st.info("Nenhum pano salvo ainda.")

@@ -1,0 +1,496 @@
+import os
+import json
+import requests
+import feedparser
+from bs4 import BeautifulSoup
+import yfinance as yf
+from datetime import datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import ag_cal_eco
+from rich.console import Console
+from rich.table import Table
+from rich.panel import Panel
+from rich.markdown import Markdown
+from rich import box
+from google import genai
+
+console = Console()
+
+# ==========================================
+# CONFIGURAÇÕES DE DIRETÓRIO E OLLAMA
+# ==========================================
+BASE_DIR = Path(__file__).resolve().parent
+HISTORICO_DIR = BASE_DIR / "historico_json"
+OLLAMA_BASE_URL = "http://localhost:11434"
+CONFIG_PATH = BASE_DIR / "config.json"
+
+# ==========================================
+# ATIVOS MONITORADOS
+# ==========================================
+ATIVOS = {
+    "Futuros EUA & Volatilidade": {
+        "S&P 500 Futuro": "ES=F",
+        "Nasdaq 100 Futuro": "NQ=F",
+        "Índice VIX (Medo)": "^VIX",
+        "Russell 2000 Futuro": "RTY=F",
+    },
+    "Commodities": {
+        "Petróleo Brent": "BZ=F",
+        "Petróleo WTI": "CL=F",
+        "Ouro": "GC=F",
+    },
+    "Juros & Moedas Globais": {
+        "Índice DXY (Dólar Global)": "DX-Y.NYB",
+        "US 10Y (Treasury EUA)": "^TNX",
+        "Dólar vs Peso Mexicano": "USDMXN=X",
+        "Dólar vs Rand Sul-Africano": "USDZAR=X",
+    },
+    "Ásia & Europa": {
+        "Nikkei 225 (Japão)": "^N225",
+        "Hang Seng (Hong Kong)": "^HSI",
+        "DAX (Alemanha)": "^GDAXI",
+        "FTSE 100 (Reino Unido)": "^FTSE",
+        "Xangai Composite (China)": "000001.SS",
+        "Euro Stoxx 50": "^STOXX50E",
+    },
+    "ADRs Brasil (Pré-Mercado)": {
+        "Vale (ADR NYSE)": "VALE",
+        "Petrobras (ADR NYSE)": "PBR",
+        "EWZ (ETF Brasil EUA)": "EWZ",
+    },
+    "Cripto & Liquidez": {
+        "Bitcoin (USD)": "BTC-USD",
+    }
+}
+
+# Moedas por pais para a agenda economica (siglas com cores, sem emoji)
+MOEDAS = {
+    "United States": "[bold cyan]USD[/bold cyan]",
+    "Euro Zone": "[bold blue]EUR[/bold blue]",
+    "Brazil": "[bold green]BRL[/bold green]",
+    "United Kingdom": "[bold cyan]GBP[/bold cyan]",
+    "Japan": "[bold blue]JPY[/bold blue]",
+    "China": "[bold blue]CNY[/bold blue]",
+    "Canada": "[bold cyan]CAD[/bold cyan]",
+    "Australia": "[bold green]AUD[/bold green]",
+    "New Zealand": "[bold green]NZD[/bold green]",
+    "Switzerland": "[bold blue]CHF[/bold blue]",
+}
+
+DIAS_SEMANA = [
+    "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira",
+    "sexta-feira", "sábado", "domingo",
+]
+MESES = [
+    "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+]
+
+
+def data_por_extenso(dt):
+    """Formata a data em português do Brasil, independentemente do locale do SO."""
+    return f"{DIAS_SEMANA[dt.weekday()]}, {dt.day} de {MESES[dt.month - 1]} de {dt.year}"
+
+
+def detectar_modelo_ollama():
+    """Consulta a API local do Ollama e retorna o primeiro modelo instalado disponível."""
+    try:
+        resp = requests.get(f"{OLLAMA_BASE_URL}/api/tags", timeout=5)
+        resp.raise_for_status()
+        modelos = resp.json().get("models", [])
+        if not modelos:
+            return None
+        # Retorna o nome do primeiro modelo encontrado (ex: 'llama3.1:latest')
+        return modelos[0]["name"]
+    except Exception:
+        return None
+
+
+def carregar_modelo_preferido():
+    """Lê o modelo salvo em config.json, se existir."""
+    try:
+        config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        return config.get("modelo_ollama")
+    except Exception:
+        return None
+
+
+def obter_modelo_ollama():
+    """Retorna o modelo salvo em config.json (se instalado) ou detecta automaticamente."""
+    preferido = carregar_modelo_preferido()
+    if preferido:
+        try:
+            resp = requests.get(f"{OLLAMA_BASE_URL}/api/tags", timeout=5)
+            resp.raise_for_status()
+            instalados = [m["name"] for m in resp.json().get("models", [])]
+            if preferido in instalados:
+                return preferido
+        except Exception:
+            pass
+    return detectar_modelo_ollama()
+
+
+def carregar_config():
+    """Lê o config.json completo e retorna um dicionario."""
+    try:
+        return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def buscar_dados(ticker_symbol):
+    """Busca último preço e variação percentual."""
+    try:
+        ticker = yf.Ticker(ticker_symbol)
+        info = ticker.fast_info
+        preco_atual = info.last_price
+        fechamento_ant = info.previous_close
+
+        if preco_atual is None or fechamento_ant is None:
+            hist = ticker.history(period="5d", prepost=True)
+            if len(hist) >= 2:
+                preco_atual = hist['Close'].iloc[-1]
+                fechamento_ant = hist['Close'].iloc[-2]
+            else:
+                return None, None
+
+        variacao_pct = ((preco_atual - fechamento_ant) / fechamento_ant) * 100
+        return round(float(preco_atual), 2), round(float(variacao_pct), 2)
+    except Exception:
+        return None, None
+
+def buscar_manchetes(limite=6):
+    """Puxa manchetes financeiras gratuitas via RSS para contexto."""
+    feeds = [
+        "https://investing.com",
+        "https://infomoney.com.br"
+    ]
+    manchetes = []
+    for url in feeds:
+        try:
+            feed = feedparser.parse(url)
+            for entry in feed.entries[:3]:
+                manchetes.append(entry.title)
+        except Exception:
+            continue
+    return manchetes[:limite]
+
+
+def estrelas_relevancia(evento):
+    """Classifica a relevancia de um evento economico com * a ***."""
+    texto = evento.lower()
+    alto = ["pib", "cpi", "ipca", "selic", "fed", "banco central", "payroll", "decisao de juros", "fomc", "nfp"]
+    medio = ["vendas no varejo", "producao industrial", "producao industrial", "balanca comercial", "desemprego", "emprego", "caged", "ipea", "fgv"]
+    if any(p in texto for p in alto):
+        return "[yellow]***[/yellow]"
+    if any(p in texto for p in medio):
+        return "[yellow]**[/yellow]"
+    return "[dim]*[/dim]"
+
+
+def _data_brt(item):
+    try:
+        return datetime.fromisoformat(item["date"]).astimezone(ZoneInfo("America/Sao_Paulo")).date()
+    except Exception:
+        return None
+
+
+def traduzir_evento(titulo):
+    """Traduz indicadores economicos do ingles para o portugues."""
+    traducao = {
+        "Federal Funds Rate": "Taxa de Juros Fed (FOMC)",
+        "FOMC Statement": "Comunicado FOMC",
+        "FOMC Press Conference": "Coletiva FOMC",
+        "Overnight Rate": "Taxa Basica de Juros",
+        "Crude Oil Inventories": "Estoques de Petroleo Bruto",
+        "Existing Home Sales": "Vendas de Casas Usadas",
+        "CPI": "Inflacao CPI",
+        "PPI": "Inflacao PPI",
+        "GDP": "PIB",
+        "Speaks": "Discursa",
+    }
+    for chave, valor in traducao.items():
+        if chave in titulo:
+            return titulo.replace(chave, valor)
+    return titulo
+
+
+def buscar_agenda_economica():
+    """Busca a agenda economica do dia via o agente mult fontes (ag_cal_eco).
+
+    Retorna lista no formato legado (compatível com o console) acrescida de
+    "moeda" e "fonte". O meta da coleta fica disponível em
+    buscar_agenda_economica.ultimo_meta.
+    """
+    cfg = carregar_config()
+    api_key = cfg.get("gemini_api_key") if cfg else None
+    meta = ag_cal_eco.coletar_agenda_do_dia(api_key=api_key)
+    buscar_agenda_economica.ultimo_meta = {
+        "fontes_consultadas": meta.get("fontes_consultadas", []),
+        "data_extenso": meta.get("data_extenso", ""),
+        "total_eventos": meta.get("total_eventos", 0),
+    }
+    return ag_cal_eco.para_formato_legado(meta.get("eventos", []))
+
+
+def consultar_ollama(dados_json, modelo_nome):
+    """Envia o JSON estruturado para o Ollama local agir como analista de mercado."""
+    system_prompt = (
+        "Voce e um Estrategista-Chefe de Mesa Institucional especializado em B3 (Mini Indice WIN e Mini Dolar WDO). "
+        "Analise o JSON com dados globais da madrugada, manchetes recentes e a agenda economica do dia para gerar um Morning Call "
+        "objetivo, tecnico e direto ao ponto em portugues.\n\n"
+        "Sua resposta deve comecar OBRIGATORIAMENTE com este bloco em letras garrafais (maiusculas):\n"
+        "========================================\n"
+        "MINI INDICE (WIN): VIES DE ALTA [ou BAIXA / LATERAL]\n\n"
+        "MINI DOLAR (WDO): VIES DE ALTA [ou BAIXA / LATERAL]\n"
+        "========================================\n\n"
+        "Regras para o viés:\n"
+        "- DXY e US10Y em queda aliviam o dólar (viés de BAIXA no WDO).\n"
+        "- DXY e US10Y em alta pressionam o dólar (viés de ALTA no WDO).\n"
+        "- S&P 500, EWZ, Vale e Petrobras em alta favorecem viés de ALTA no WIN.\n\n"
+        "Estruture o restante da resposta nestes 5 topicos curtos:\n"
+        "1. **Resumo do Humor Global:** O que esta ditando o ritmo la fora (juros, commodities, apetite ou aversao ao risco).\n"
+        "2. **Cenario para o Mini Indice (WIN):** Vies esperado na abertura (alta, baixa ou lateral) considerando S&P 500, EWZ e ADRs (Vale/Petrobras).\n"
+        "3. **Cenario para o Mini Dolar (WDO):** Pressao esperada considerando DXY, Treasuries (US10Y) e moedas emergentes pares (Peso Mexicano/Rand).\n"
+        "4. **Agenda Economica & Horarios Criticos:** Destaque os horarios dos eventos *** do dia (Brasil e EUA) e seu impacto esperado nos ativos.\n"
+        "5. **Pontos de Atencao / Risco de Violino:** Alertas de volatilidade (VIX) ou divergencias entre drivers.\n"
+        "Seja conciso e baseie-se estritamente nos numeros fornecidos."
+    )
+
+    prompt_usuario = f"Analise os seguintes dados de pré-abertura coletados agora:\n\n{json.dumps(dados_json, indent=2, ensure_ascii=False)}"
+
+    payload = {
+        "model": modelo_nome,
+        "system": system_prompt,
+        "prompt": prompt_usuario,
+        "stream": False,
+        "options": {
+            "temperature": 0.2,
+            "num_predict": 1200,
+            "num_ctx": 4096,
+        },
+    }
+
+    try:
+        resposta = requests.post(f"{OLLAMA_BASE_URL}/api/generate", json=payload, timeout=120)
+        resposta.raise_for_status()
+        return resposta.json().get("response", "Sem resposta do modelo.")
+    except Exception as e:
+        return f"[red]**Erro ao consultar o Ollama ({modelo_nome}): {str(e)}**[/red]"
+
+
+def consultar_gemini(dados_json, api_key, modelo_nome):
+    """Envia o JSON estruturado para a API do Google Gemini usando o modelo salvo."""
+    try:
+        client = genai.Client(api_key=api_key)
+
+        system_instruction = (
+            "Voce e um Estrategista-Chefe de Mesa Institucional especializado em B3 (Mini Indice WIN e Mini Dolar WDO). "
+            "Analise o JSON com dados globais da madrugada, manchetes recentes e a agenda economica do dia para gerar um Morning Call "
+            "objetivo, tecnico e direto ao ponto em portugues.\n\n"
+            "Sua resposta deve comecar OBRIGATORIAMENTE com este bloco em letras garrafais (maiusculas):\n"
+            "========================================\n"
+            "MINI INDICE (WIN): VIES DE ALTA [ou BAIXA / LATERAL]\n\n"
+            "MINI DOLAR (WDO): VIES DE ALTA [ou BAIXA / LATERAL]\n"
+            "========================================\n\n"
+            "Regras para o viés:\n"
+            "- DXY e US10Y em queda aliviam o dólar (viés de BAIXA no WDO).\n"
+            "- DXY e US10Y em alta pressao o dólar (viés de ALTA no WDO).\n"
+            "- S&P 500, EWZ, Vale e Petrobras em alta favorecem viés de ALTA no WIN.\n\n"
+            "Estruture o restante da resposta nestes 5 topicos curtos:\n"
+            "1. **Resumo do Humor Global:** O que esta ditando o ritmo la fora (juros, commodities, apetite ou aversao ao risco).\n"
+            "2. **Cenario para o Mini Indice (WIN):** Vies esperado na abertura (alta, baixa ou lateral) considerando S&P 500, EWZ e ADRs (Vale/Petrobras).\n"
+            "3. **Cenario para o Mini Dolar (WDO):** Pressao esperada considerando DXY, Treasuries (US10Y) e moedas emergentes pares (Peso Mexicano/Rand).\n"
+            "4. **Agenda Economica & Horarios Criticos:** Destaque os horarios dos eventos *** do dia (Brasil e EUA) e seu impacto esperado nos ativos.\n"
+            "5. **Pontos de Atencao / Risco de Violino:** Alertas de volatilidade (VIX) ou divergencias entre drivers.\n"
+            "Seja conciso e baseie-se estritamente nos numeros fornecidos."
+        )
+        prompt = (
+            "Analise os seguintes dados de pré-abertura coletados agora:\n\n"
+            + json.dumps(dados_json, indent=2, ensure_ascii=False)
+        )
+        if not modelo_nome:
+            modelo_nome = "gemini-3.5-flash-lite"
+        resposta = client.models.generate_content(
+            model=modelo_nome,
+            contents=prompt,
+            config=genai.types.GenerateContentConfig(
+                system_instruction=system_instruction,
+                temperature=0.2,
+                max_output_tokens=1200,
+            ),
+        )
+        return resposta.text or "Sem resposta do Gemini.", modelo_nome
+    except Exception as e:
+        return f"[red]**Erro ao consultar o Gemini: {str(e)}**[/red]", None
+
+
+def salvar_historico(dados_completos, dt_execucao):
+    """Cria a pasta historico_json (se não existir) e salva o arquivo datado."""
+    HISTORICO_DIR.mkdir(parents=True, exist_ok=True)
+    nome_arquivo = f"panorama_{dt_execucao.strftime('%Y-%m-%d_%H-%M-%S')}.json"
+    caminho_arquivo = HISTORICO_DIR / nome_arquivo
+
+    with open(caminho_arquivo, "w", encoding="utf-8") as f:
+        json.dump(dados_completos, f, indent=2, ensure_ascii=False)
+    
+    return caminho_arquivo
+
+def formatar_variacao(var):
+    if var is None:
+        return "[dim]N/D[/dim]"
+    if var > 0.05:
+        return f"[bold green]+{var:.2f}% (alta)[/bold green]"
+    elif var < -0.05:
+        return f"[bold red]{var:.2f}% (baixa)[/bold red]"
+    return f"[yellow]{var:.2f}% (lateral)[/yellow]"
+
+def executar():
+    agora_dt = datetime.now()
+    agora_str = agora_dt.strftime("%d/%m/%Y %H:%M:%S")
+    
+    console.print(f"\n[bold cyan]COLETANDO DADOS GLOBAIS PRE-B3[/bold cyan] [dim]({agora_str})[/dim]\n")
+
+    tabela = Table(box=box.ROUNDED, show_header=True, header_style="bold white on blue", expand=True)
+    tabela.add_column("Categoria", style="cyan", width=24)
+    tabela.add_column("Ativo", style="white", width=26)
+    tabela.add_column("Último Preço", justify="right", width=14)
+    tabela.add_column("Var. Dia (%)", justify="right", width=15)
+
+    payload_mercado = {
+        "data_hora_brasilia": agora_str,
+        "timestamp_iso": agora_dt.isoformat(),
+        "modelo_ia_utilizado": None,
+        "cotacoes": {},
+        "manchetes_recentes": [],
+        "agenda_economica": [],
+        "parecer_analista_ia": None
+    }
+
+    for categoria, itens in ATIVOS.items():
+        payload_mercado["cotacoes"][categoria] = {}
+        primeira_linha = True
+        
+        for nome, ticker in itens.items():
+            preco, var = buscar_dados(ticker)
+            
+            payload_mercado["cotacoes"][categoria][nome] = {
+                "ticker": ticker,
+                "ultimo_preco": preco,
+                "variacao_percentual": var
+            }
+            
+            preco_str = f"{preco:,.2f}" if preco is not None else "N/D"
+            var_str = formatar_variacao(var)
+            
+            tabela.add_row(categoria if primeira_linha else "", nome, preco_str, var_str)
+            primeira_linha = False
+        
+        tabela.add_section()
+
+    payload_mercado["manchetes_recentes"] = buscar_manchetes()
+    payload_mercado["agenda_economica"] = buscar_agenda_economica()
+    _meta = getattr(buscar_agenda_economica, "ultimo_meta", {})
+    payload_mercado["fontes_consultadas"] = _meta.get("fontes_consultadas", [])
+    payload_mercado["agenda_data_extenso"] = _meta.get("data_extenso", "")
+    console.print(tabela)
+
+    # Tabela de Agenda Econômica do Dia (estilo Investing.com)
+    agenda = payload_mercado["agenda_economica"]
+    tabela_agenda = Table(
+        title=f"Agenda Economica do Dia — {data_por_extenso(agora_dt)}",
+        box=box.ROUNDED,
+        header_style="bold white on blue",
+        show_lines=True,
+        expand=True,
+    )
+    tabela_agenda.add_column("Hora", style="cyan", width=10)
+    tabela_agenda.add_column("Moeda", style="white", width=12)
+    tabela_agenda.add_column("Evento", style="white", width=42)
+    tabela_agenda.add_column("Import.", style="bold", width=12)
+    tabela_agenda.add_column("Projeção", justify="right", width=14)
+    tabela_agenda.add_column("Anterior", justify="right", width=14)
+    if agenda:
+        for ev in agenda:
+            tabela_agenda.add_row(
+                ev["horario"],
+                ev["pais"],
+                ev["evento"],
+                ev["estrelas"],
+                ev["forecast"],
+                ev["previous"],
+            )
+    else:
+        tabela_agenda.add_row("-", "-", "Calendário indisponível no momento.", "-", "-", "-")
+    console.print(tabela_agenda)
+
+    # Seleciona o provedor de IA: Gemini (prioritario) ou Ollama (fallback)
+    cfg = carregar_config()
+    provedor_ia = cfg.get("provedor_ia", "ollama")
+    gemini_api_key = cfg.get("gemini_api_key")
+    modelo_gemini = cfg.get("modelo_gemini")
+
+    if provedor_ia == "gemini" and gemini_api_key and modelo_gemini:
+        # Envia para o Gemini apenas os eventos de impacto medio e alto
+        agenda_para_ia = [e for e in agenda if e["estrelas"] in ("[yellow]**[/yellow]", "[yellow]***[/yellow]")]
+        payload_ia = {
+            "data_hora_brasilia": agora_str,
+            "timestamp_iso": agora_dt.isoformat(),
+            "modelo_ia_utilizado": None,
+            "cotacoes": payload_mercado["cotacoes"],
+            "manchetes_recentes": payload_mercado["manchetes_recentes"],
+            "agenda_economica": agenda_para_ia,
+            "parecer_analista_ia": None,
+        }
+        with console.status("[bold yellow]Analisando cenario com Google Gemini...[/bold yellow]", spinner="dots"):
+            parecer_ia, modelo_usado = consultar_gemini(payload_ia, gemini_api_key, modelo_gemini)
+        if not modelo_usado:
+            modelo_usado = "gemini"
+    else:
+        # Fallback para Ollama local
+        modelo_detectado = obter_modelo_ollama()
+        if not modelo_detectado:
+            console.print(Panel(
+                "[bold red]Nenhum modelo Ollama detectado e o servico nao esta rodando em localhost:11434.[/bold red]\n"
+                "Os dados de mercado foram coletados e salvos no historico normalmente.",
+                title="AVISO OLLAMA",
+                border_style="yellow"
+            ))
+            caminho_salvo = salvar_historico(payload_mercado, agora_dt)
+            console.print(f"[dim]Historico salvo em: {caminho_salvo}[/dim]\n")
+            return
+        payload_mercado["modelo_ia_utilizado"] = modelo_detectado
+        # Envia para a IA apenas os eventos de impacto medio e alto
+        agenda_para_ia = [e for e in agenda if e["estrelas"] in ("[yellow]**[/yellow]", "[yellow]***[/yellow]")]
+        payload_ia = {
+            "data_hora_brasilia": agora_str,
+            "timestamp_iso": agora_dt.isoformat(),
+            "modelo_ia_utilizado": None,
+            "cotacoes": payload_mercado["cotacoes"],
+            "manchetes_recentes": payload_mercado["manchetes_recentes"],
+            "agenda_economica": agenda_para_ia,
+            "parecer_analista_ia": None,
+        }
+        with console.status(f"[bold yellow]Analisando cenario com modelo local: {modelo_detectado}...[/bold yellow]", spinner="dots"):
+            parecer_ia = consultar_ollama(payload_ia, modelo_detectado)
+        modelo_usado = modelo_detectado
+
+    payload_mercado["modelo_ia_utilizado"] = modelo_usado
+    payload_mercado["parecer_analista_ia"] = parecer_ia
+
+    painel_ia = Panel(
+        Markdown(parecer_ia),
+        title=f"[bold white]PARECER DO ANALISTA ({modelo_usado.upper()})[/bold white]",
+        border_style="green",
+        padding=(1, 2)
+    )
+    console.print(painel_ia)
+
+    # Salva no diretório historico_json dentro da pasta do script
+    caminho_salvo = salvar_historico(payload_mercado, agora_dt)
+    console.print(f"[dim]Historico salvo em: {caminho_salvo}[/dim]\n")
+
+if __name__ == "__main__":
+    executar()

@@ -1,0 +1,8 @@
+requests
+feedparser
+yfinance
+rich
+beautifulsoup4
+google-genai
+streamlit
+plotly

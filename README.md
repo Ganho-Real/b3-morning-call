@@ -1,0 +1,141 @@
+# Panorama Pré-Abertura B3 (WIN e WDO) — Inteligência Artificial Híbrida
+
+Dashboard de pré-abertura da B3 que combina **Google Gemini** (nuvem) e **Ollama** (local) para monitorar 21 ativos globais, coletar a agenda econômica do dia de múltiplas fontes públicas e gerar o parecer do analista com o viés para o Mini Índice (WIN) e o Mini Dólar (WDO).
+
+## Capturas de Tela do Dashboard
+
+Todas as telas abaixo foram capturadas do servidor Streamlit local (`http://localhost:8501`) em viewport `1440×900`.
+
+### 01 — Visão Geral
+KPIs de pré-abertura (S&P 500, Nasdaq 100, DXY, Treasury 10Y, VIX, Ouro), mapa-múndi dos ativos e tabela completa de cotações.
+
+![Visão Geral](docs/prints/01_visao_geral.png)
+
+### 02 — Ranking
+Gráfico de barras horizontais com a variação do dia dos ativos (maior → menor) e a respectiva tabela de ranking.
+
+![Ranking](docs/prints/02_ranking.png)
+
+### 03 — Agenda Econômica
+Tabela da agenda econômica do dia com eventos traduzidos, projeção/anterior, importância e **coluna Fonte**. Inclui resumo das fontes coletadas no topo e filtros da barra lateral por Moeda/País e Importância.
+
+![Agenda Econômica](docs/prints/03_agenda_economica.png)
+
+### 04 — Parecer da IA
+Placar de viés do Mini Índice (WIN) e Mini Dólar (WDO), seguido do parecer institucional do analista de IA.
+
+![Parecer da IA](docs/prints/04_parecer_ia.png)
+
+---
+
+## Principais Funcionalidades
+
+- **Monitoramento de 21 ativos globais** agrupados por categoria (futuros EUA, commodities, juros/moedas, Ásia/Europa, ADRs Brasil, cripto), com preço e variação do dia.
+- **Agente de Calendário Econômico multi-fonte** (`ag_cal_eco.py`): varre Forex Factory JSON, TradingView Calendar e feeds RSS brasileiros (InfoMoney/Investing BR) com `timeout=8 s` por fonte; deduplica eventos (mesma moeda + horário + título similar), combina fontes (ex: "Forex Factory + TradingView") e preserva projeção/anterior.
+- **Tradução com memória**: títulos traduzidos para português financeiro natural via dicionário estático (`dicionario_traducoes.json`) e lote único pelo Google Gemini (`gemini-3.5-flash-lite`) apenas para termos não mapeados, sem misturar inglês e português.
+- **Histórico automático em JSON** (`historico_json/`): cada execução grava um pano (`panorama_YYYY-MM-DD_HH-MM-SS.json`) com cotações, agenda, parecer e fontes consultadas.
+- **Interface de terminal** (`iniciar.py` / `iniciar.bat`): menu interativo que mantém o terminal visível, com saldo ao vivo via MT5 e ordem só após risco PASS + confirmação do usuário.
+- **Painel web interativo** (`app_web.py`): dashboard Streamlit em tema dark (Plotly) com mapa-múndi, ranking de variação, página de agenda com filtros e página de parecer da IA.
+
+---
+
+## Tabela de Ativos Monitorados (21 ativos)
+
+| Categoria | Ativo | Ticker |
+|---|---|---|
+| Futuros EUA & Volatilidade | S&P 500 Futuro | ES=F |
+| Futuros EUA & Volatilidade | Nasdaq 100 Futuro | NQ=F |
+| Futuros EUA & Volatilidade | Índice VIX (Medo) | ^VIX |
+| Futuros EUA & Volatilidade | Russell 2000 Futuro | RTY=F |
+| Commodities | Petróleo Brent | BZ=F |
+| Commodities | Petróleo WTI | CL=F |
+| Commodities | Ouro | GC=F |
+| Juros & Moedas Globais | Índice DXY (Dólar Global) | DX-Y.NYB |
+| Juros & Moedas Globais | US 10Y (Treasury EUA) | ^TNX |
+| Juros & Moedas Globais | Dólar vs Peso Mexicano | USDMXN=X |
+| Juros & Moedas Globais | Dólar vs Rand Sul-Africano | USDZAR=X |
+| Ásia & Europa | Nikkei 225 (Japão) | ^N225 |
+| Ásia & Europa | Hang Seng (Hong Kong) | ^HSI |
+| Ásia & Europa | DAX (Alemanha) | ^GDAXI |
+| Ásia & Europa | FTSE 100 (Reino Unido) | ^FTSE |
+| Ásia & Europa | Xangai Composite (China) | 000001.SS |
+| Ásia & Europa | Euro Stoxx 50 | ^STOXX50 |
+| ADRs Brasil (Pré-Mercado) | Vale (ADR NYSE) | VALE |
+| ADRs Brasil (Pré-Mercado) | Petrobras (ADR NYSE) | PBR |
+| ADRs Brasil (Pré-Mercado) | EWZ (ETF Brasil EUA) | EWZ |
+| Cripto & Liquidez | Bitcoin (USD) | BTC-USD |
+
+---
+
+## Estrutura de Pastas e Arquivos
+
+```
+007_Projeto_B3_MorningCall/
+├── README.md                      # Este arquivo
+├── iniciar.py                     # Orquestrador e menu interativo do terminal
+├── iniciar.bat                    # Inicializa o terminal (cmd /K + pause)
+├── morning_call_ai.py             # Coleta de cotações, agenda (via ag_cal_eco) e parecer IA; salva panorama JSON
+├── ag_cal_eco.py                  # Agente de calendário econômico (3 fontes, dedup, tradução com memória)
+├── app_web.py                     # Dashboard Streamlit (Visão Geral, Ranking, Agenda, Parecer IA, Histórico)
+├── config.json                    # Configurações (provedor_ia, modelo_ollama, gemini_api_key, modelo_gemini)
+├── dicionario_traducoes.json      # Memória persistente de traduções (gerado automaticamente)
+├── requirements.txt               # Dependências Python
+├── .streamlit/
+│   └── config.toml                # Tema dark do Streamlit
+├── historico_json/                # Panos salvos (panorama_YYYY-MM-DD_HH-MM-SS.json)
+└── docs/
+    └── prints/                    # Capturas de tela do dashboard (01 a 04)
+```
+
+**Papel de cada arquivo principal:**
+- `iniciar.py`: orquestrador; menu que mantém o terminal visível; integra cotações, agenda e IA.
+- `morning_call_ai.py`: coleta cotações globais (yfinance), delega a agenda a `ag_cal_eco`, gera o parecer via Gemini ou Ollama e grava o pano JSON.
+- `ag_cal_eco.py`: agente dedicado à agenda econômica; fontes Forex Factory, TradingView e RSS Brasil; deduplicação e tradução com memória.
+- `app_web.py`: painel web Streamlit em tema dark; consome os panos salvos sem alterar `iniciar.py` nem `morning_call_ai.py`.
+- `config.json`: chaves e modelos (a chave do Gemini é lida apenas em tempo de execução, nunca gravada no código).
+- `dicionario_traducoes.json`: memória de traduções enriquecida automaticamente pelo agente.
+
+---
+
+## Como Instalar e Usar
+
+### 1. Preparar o ambiente virtual
+
+No Windows (PowerShell), na pasta do projeto:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+As principais dependências: `streamlit`, `plotly`, `yfinance`, `requests`, `feedparser`, `google-genai`, `rich`, `beautifulsoup4`.
+
+### 2. Configurar a inteligência artificial
+
+Edite `config.json` definindo o provedor e a chave/modelo:
+
+- **Gemini (nuvem):** `"provedor_ia": "gemini"`, `"gemini_api_key": "<SUA_CHAVE>"`, `"modelo_gemini": "gemini-3.5-flash"`.
+- **Ollama (local):** `"provedor_ia": "ollama"`, `"modelo_ollama": "<seu_modelo>"`.
+
+> A chave da Gemini é lida de `config.json` apenas em tempo de execução e nunca gravada no código nem impressa nos logs.
+
+### 3. Executar
+
+**Menu interativo no terminal** (recomendado para o fluxo completo com MT5):
+```powershell
+.\iniciar.bat
+# ou
+python iniciar.py
+```
+O `iniciar.bat` abre o terminal com `cmd /K + pause`. No menu, escolha a opção de Morning Call para gerar o pano do dia.
+
+**Painel web** (Streamlit):
+```powershell
+streamlit run app_web.py
+```
+Acesse `http://localhost:8501`. No sidebar você navega pelas páginas (Visão Geral, Ranking, Agenda Econômica, Parecer da IA, Histórico) e pode regenerar os dados com o botão "Atualizar dados agora (rodar Morning Call)".
+
+---
+
+> **Nota:** as capturas em `docs/prints/` refletem o estado do dashboard em `http://localhost:8501` com o pano mais recente gerado pelo Morning Call.

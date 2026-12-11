@@ -1,0 +1,27 @@
+# Ambiente virtual Python (nunca commitar)
+.venv/
+
+# Configurações e segredos (NUNCA commitar — chaves de API)
+config.json
+api gemini.txt
+
+# Dados gerados pelo sistema (não versionar)
+dicionario_traducoes.json
+historico_json/
+__pycache__/
+*.pyc
+*.py[co]
+
+# Logs do Streamlit gerados localmente
+streamlit.out
+streamlit.err
+streamlit.log
+
+# Outros artefatos locais
+icone_b3.ico
+.env
+.playwright-mcp/
+.history/
+.idea/
+.vscode/
+.DS_Store
