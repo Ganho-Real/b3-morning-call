@@ -80,13 +80,13 @@ st.markdown(
         margin: 0 0 8px 0;
     }
     .ao-vivo-valor {
-        font-size: 28px;
+        font-size: 2.6rem;
         font-weight: 800;
         margin: 0 0 4px 0;
         letter-spacing: -0.5px;
     }
     .ao-vivo-delta {
-        font-size: 14px;
+        font-size: 1.3rem;
         font-weight: 700;
         margin: 0 0 6px 0;
     }
@@ -96,7 +96,7 @@ st.markdown(
         margin: 0 0 8px 0;
     }
     .ao-vivo-ref {
-        font-size: 10px;
+        font-size: 1.05rem;
         color: #94a3b8;
         margin: 0;
     }
@@ -106,6 +106,18 @@ st.markdown(
         margin-top: 6px;
         border-top: 1px solid rgba(255, 255, 255, 0.06);
         padding-top: 6px;
+    }
+    /* KPIs dos 6 cartões principais */
+    [data-testid="stMetricValue"] {
+        font-size: 2.3rem !important;
+        font-weight: 700 !important;
+    }
+    [data-testid="stMetricDelta"] {
+        font-size: 1.05rem !important;
+    }
+    /* Tabelas: Todas as cotações e Agenda Econômica */
+    [data-testid="stDataFrame"] {
+        font-size: 1.05rem !important;
     }
     </style>
     """,
