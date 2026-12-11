@@ -238,6 +238,16 @@ def fig_ranking(dados):
 
 dados, arquivos = carregar()
 
+# Coleta automática inicial na nuvem (historico_json vazio)
+if dados is None:
+    with st.spinner("Coletando dados globais, agenda econômica e gerando parecer do Gemini..."):
+        try:
+            executar_morning_call()
+        except Exception as e:
+            st.error(f"Falha na coleta automática inicial: {e}")
+            st.stop()
+    st.rerun()
+
 with st.sidebar:
     st.title("Morning Call B3")
     st.caption("Ecossistema de análise pré-abertura • B3")
@@ -258,7 +268,10 @@ with st.sidebar:
     st.divider()
     if st.button("Atualizar dados agora (rodar Morning Call)", use_container_width=True):
         with st.spinner("Coletando cotações, agenda e gerando parecer de IA..."):
-            executar_morning_call()
+            try:
+                executar_morning_call()
+            except Exception as e:
+                st.error(f"Falha ao executar o Morning Call: {e}")
         st.rerun()
     st.caption(
         f"Último pano: {selecionado}" if selecionado else "Sem pano de dados disponível."

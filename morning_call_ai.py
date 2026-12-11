@@ -16,6 +16,13 @@ from rich.markdown import Markdown
 from rich import box
 from google import genai
 
+try:
+    import streamlit as st
+    _HAS_STREAMLIT = True
+except Exception:
+    st = None
+    _HAS_STREAMLIT = False
+
 console = Console()
 
 # ==========================================
@@ -133,11 +140,23 @@ def obter_modelo_ollama():
 
 
 def carregar_config():
-    """Lê o config.json completo e retorna um dicionario."""
+    """Lê o config.json completo e retorna um dicionario.
+    No Streamlit Cloud (sem config.json local), lê as chaves de st.secrets."""
     try:
         return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     except Exception:
-        return {}
+        pass
+    if _HAS_STREAMLIT:
+        try:
+            secrets_cfg = {}
+            for chave in ("gemini_api_key", "provedor_ia", "modelo_gemini"):
+                if chave in st.secrets:
+                    secrets_cfg[chave] = st.secrets[chave]
+            if secrets_cfg:
+                return secrets_cfg
+        except Exception:
+            pass
+    return {}
 
 
 def buscar_dados(ticker_symbol):
@@ -226,6 +245,11 @@ def buscar_agenda_economica():
     """
     cfg = carregar_config()
     api_key = cfg.get("gemini_api_key") if cfg else None
+    if not api_key and _HAS_STREAMLIT:
+        try:
+            api_key = st.secrets.get("gemini_api_key")
+        except Exception:
+            pass
     meta = ag_cal_eco.coletar_agenda_do_dia(api_key=api_key)
     buscar_agenda_economica.ultimo_meta = {
         "fontes_consultadas": meta.get("fontes_consultadas", []),
@@ -428,11 +452,21 @@ def executar():
 
     # Seleciona o provedor de IA: Gemini (prioritario) ou Ollama (fallback)
     cfg = carregar_config()
-    provedor_ia = cfg.get("provedor_ia", "ollama")
+    provedor_ia = cfg.get("provedor_ia")
     gemini_api_key = cfg.get("gemini_api_key")
     modelo_gemini = cfg.get("modelo_gemini")
 
-    if provedor_ia == "gemini" and gemini_api_key and modelo_gemini:
+    # No Streamlit Cloud (sem config.json local), defaults para Gemini
+    if not CONFIG_PATH.exists():
+        provedor_ia = "gemini"
+        modelo_gemini = "gemini-3.5-flash-lite"
+        if not gemini_api_key and _HAS_STREAMLIT:
+            try:
+                gemini_api_key = st.secrets.get("gemini_api_key")
+            except Exception:
+                pass
+
+    if provedor_ia == "gemini" and gemini_api_key:
         # Envia para o Gemini apenas os eventos de impacto medio e alto
         agenda_para_ia = [e for e in agenda if e["estrelas"] in ("[yellow]**[/yellow]", "[yellow]***[/yellow]")]
         payload_ia = {
