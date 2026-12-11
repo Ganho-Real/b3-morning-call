@@ -224,7 +224,7 @@ def render_barra_ao_vivo():
     )
     exibir_ewz = not eh_aberto and ewz["variacao_percentual"] is not None
     ref_ewz = f"• EWZ ao vivo: {ewz['variacao_percentual']:+.2f}%" if exibir_ewz else ""
-    ref_ewz_html = f"<p class='ao-vivo-ref'>{ref_ewz}</p>" if ref_ewz else ""
+    ref_ewz_html = f'<p class="ao-vivo-ref" style="font-size: 16px;">{ref_ewz}</p>' if ref_ewz else ""
 
     col1, col2 = st.columns(2)
     with col1:
@@ -232,9 +232,9 @@ def render_barra_ao_vivo():
             f"""
             <div class="ao-vivo-card">
                 <p class="ao-vivo-titulo">ÍNDICE B3 — IBOV / WIN</p>
-                <p class="ao-vivo-valor">{preco_ibov:,.2f} pts</p>
-                <p class="ao-vivo-delta" style="color:{cor_ibov}">{delta_ibov}</p>
-                <p class="ao-vivo-status">{texto_status}</p>
+                <p class="ao-vivo-valor" style="font-size: 46px; font-weight: 800; line-height: 1.15; margin: 6px 0;">{preco_ibov:,.2f} pts</p>
+                <p class="ao-vivo-delta" style="color:{cor_ibov}; font-size: 24px; font-weight: 700; margin-bottom: 6px;">{delta_ibov}</p>
+                <p class="ao-vivo-status" style="font-size: 16px;">{texto_status}</p>
                 {ref_ewz_html}
                 <p class="ao-vivo-atualizado">Atualizado: {ibov['horario']}</p>
             </div>
@@ -252,16 +252,16 @@ def render_barra_ao_vivo():
     pts_usd = f"{preco_usd * 1000:,.0f}".replace(",", ".") if preco_usd else "N/D"
     var_dxy = dxy["variacao_percentual"] is not None
     ref_dxy = f"• DXY: {dxy['variacao_percentual']:+.2f}%" if var_dxy else ""
-    ref_dxy_html = f"<p class='ao-vivo-ref'>{ref_dxy}</p>" if ref_dxy else ""
+    ref_dxy_html = f'<p class="ao-vivo-ref" style="font-size: 16px;">{ref_dxy}</p>' if ref_dxy else ""
 
     with col2:
         st.markdown(
             f"""
             <div class="ao-vivo-card">
                 <p class="ao-vivo-titulo">DÓLAR COMERCIAL — USDBRL / WDO</p>
-                <p class="ao-vivo-valor">R$ {preco_usd:,.4f}</p>
-                <p class="ao-vivo-delta" style="color:{cor_usd}">{delta_usd}</p>
-                <p class="ao-vivo-status">{pts_usd} pts</p>
+                <p class="ao-vivo-valor" style="font-size: 46px; font-weight: 800; line-height: 1.15; margin: 6px 0;">R$ {preco_usd:,.4f}</p>
+                <p class="ao-vivo-delta" style="color:{cor_usd}; font-size: 24px; font-weight: 700; margin-bottom: 6px;">{delta_usd}</p>
+                <p class="ao-vivo-status" style="font-size: 16px;">{pts_usd} pts</p>
                 {ref_dxy_html}
                 <p class="ao-vivo-atualizado">Atualizado: {usdbrl['horario']}</p>
             </div>
