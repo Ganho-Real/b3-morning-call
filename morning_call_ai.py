@@ -25,6 +25,29 @@ except Exception:
 
 console = Console()
 
+# Prompt do analista de IA (compartilhado por Gemini, Ollama e pela UI web)
+SYSTEM_PROMPT_ANALISTA = (
+    "Voce e um Estrategista-Chefe de Mesa Institucional especializado em B3 (Mini Indice WIN e Mini Dolar WDO). "
+    "Analise o JSON com dados globais da madrugada, manchetes recentes e a agenda economica do dia para gerar um Morning Call "
+    "objetivo, tecnico e direto ao ponto em portugues.\n\n"
+    "Sua resposta deve comecar OBRIGATORIAMENTE com este bloco em letras garrafais (maiusculas):\n"
+    "========================================\n"
+    "MINI INDICE (WIN): VIES DE ALTA [ou BAIXA / LATERAL]\n\n"
+    "MINI DOLAR (WDO): VIES DE ALTA [ou BAIXA / LATERAL]\n"
+    "========================================\n\n"
+    "Regras para o viés:\n"
+    "- DXY e US10Y em queda aliviam o dólar (viés de BAIXA no WDO).\n"
+    "- DXY e US10Y em alta pressionam o dólar (viés de ALTA no WDO).\n"
+    "- S&P 500, EWZ, Vale e Petrobras em alta favorecem viés de ALTA no WIN.\n\n"
+    "Estruture o restante da resposta nestes 5 topicos curtos:\n"
+    "1. **Resumo do Humor Global:** O que esta ditando o ritmo la fora (juros, commodities, apetite ou aversao ao risco).\n"
+    "2. **Cenario para o Mini Indice (WIN):** Vies esperado na abertura (alta, baixa ou lateral) considerando S&P 500, EWZ e ADRs (Vale/Petrobras).\n"
+    "3. **Cenario para o Mini Dolar (WDO):** Pressao esperada considerando DXY, Treasuries (US10Y) e moedas emergentes pares (Peso Mexicano/Rand).\n"
+    "4. **Agenda Economica & Horarios Criticos:** Destaque os horarios dos eventos *** do dia (Brasil e EUA) e seu impacto esperado nos ativos.\n"
+    "5. **Pontos de Atencao / Risco de Violino:** Alertas de volatilidade (VIX) ou divergencias entre drivers.\n"
+    "Seja conciso e baseie-se estritamente nos numeros fornecidos."
+)
+
 # ==========================================
 # CONFIGURAÇÕES DE DIRETÓRIO E OLLAMA
 # ==========================================
@@ -261,27 +284,7 @@ def buscar_agenda_economica():
 
 def consultar_ollama(dados_json, modelo_nome):
     """Envia o JSON estruturado para o Ollama local agir como analista de mercado."""
-    system_prompt = (
-        "Voce e um Estrategista-Chefe de Mesa Institucional especializado em B3 (Mini Indice WIN e Mini Dolar WDO). "
-        "Analise o JSON com dados globais da madrugada, manchetes recentes e a agenda economica do dia para gerar um Morning Call "
-        "objetivo, tecnico e direto ao ponto em portugues.\n\n"
-        "Sua resposta deve comecar OBRIGATORIAMENTE com este bloco em letras garrafais (maiusculas):\n"
-        "========================================\n"
-        "MINI INDICE (WIN): VIES DE ALTA [ou BAIXA / LATERAL]\n\n"
-        "MINI DOLAR (WDO): VIES DE ALTA [ou BAIXA / LATERAL]\n"
-        "========================================\n\n"
-        "Regras para o viés:\n"
-        "- DXY e US10Y em queda aliviam o dólar (viés de BAIXA no WDO).\n"
-        "- DXY e US10Y em alta pressionam o dólar (viés de ALTA no WDO).\n"
-        "- S&P 500, EWZ, Vale e Petrobras em alta favorecem viés de ALTA no WIN.\n\n"
-        "Estruture o restante da resposta nestes 5 topicos curtos:\n"
-        "1. **Resumo do Humor Global:** O que esta ditando o ritmo la fora (juros, commodities, apetite ou aversao ao risco).\n"
-        "2. **Cenario para o Mini Indice (WIN):** Vies esperado na abertura (alta, baixa ou lateral) considerando S&P 500, EWZ e ADRs (Vale/Petrobras).\n"
-        "3. **Cenario para o Mini Dolar (WDO):** Pressao esperada considerando DXY, Treasuries (US10Y) e moedas emergentes pares (Peso Mexicano/Rand).\n"
-        "4. **Agenda Economica & Horarios Criticos:** Destaque os horarios dos eventos *** do dia (Brasil e EUA) e seu impacto esperado nos ativos.\n"
-        "5. **Pontos de Atencao / Risco de Violino:** Alertas de volatilidade (VIX) ou divergencias entre drivers.\n"
-        "Seja conciso e baseie-se estritamente nos numeros fornecidos."
-    )
+    system_prompt = SYSTEM_PROMPT_ANALISTA
 
     prompt_usuario = f"Analise os seguintes dados de pré-abertura coletados agora:\n\n{json.dumps(dados_json, indent=2, ensure_ascii=False)}"
 
@@ -310,27 +313,7 @@ def consultar_gemini(dados_json, api_key, modelo_nome):
     try:
         client = genai.Client(api_key=api_key)
 
-        system_instruction = (
-            "Voce e um Estrategista-Chefe de Mesa Institucional especializado em B3 (Mini Indice WIN e Mini Dolar WDO). "
-            "Analise o JSON com dados globais da madrugada, manchetes recentes e a agenda economica do dia para gerar um Morning Call "
-            "objetivo, tecnico e direto ao ponto em portugues.\n\n"
-            "Sua resposta deve comecar OBRIGATORIAMENTE com este bloco em letras garrafais (maiusculas):\n"
-            "========================================\n"
-            "MINI INDICE (WIN): VIES DE ALTA [ou BAIXA / LATERAL]\n\n"
-            "MINI DOLAR (WDO): VIES DE ALTA [ou BAIXA / LATERAL]\n"
-            "========================================\n\n"
-            "Regras para o viés:\n"
-            "- DXY e US10Y em queda aliviam o dólar (viés de BAIXA no WDO).\n"
-            "- DXY e US10Y em alta pressao o dólar (viés de ALTA no WDO).\n"
-            "- S&P 500, EWZ, Vale e Petrobras em alta favorecem viés de ALTA no WIN.\n\n"
-            "Estruture o restante da resposta nestes 5 topicos curtos:\n"
-            "1. **Resumo do Humor Global:** O que esta ditando o ritmo la fora (juros, commodities, apetite ou aversao ao risco).\n"
-            "2. **Cenario para o Mini Indice (WIN):** Vies esperado na abertura (alta, baixa ou lateral) considerando S&P 500, EWZ e ADRs (Vale/Petrobras).\n"
-            "3. **Cenario para o Mini Dolar (WDO):** Pressao esperada considerando DXY, Treasuries (US10Y) e moedas emergentes pares (Peso Mexicano/Rand).\n"
-            "4. **Agenda Economica & Horarios Criticos:** Destaque os horarios dos eventos *** do dia (Brasil e EUA) e seu impacto esperado nos ativos.\n"
-            "5. **Pontos de Atencao / Risco de Violino:** Alertas de volatilidade (VIX) ou divergencias entre drivers.\n"
-            "Seja conciso e baseie-se estritamente nos numeros fornecidos."
-        )
+        system_instruction = SYSTEM_PROMPT_ANALISTA
         prompt = (
             "Analise os seguintes dados de pré-abertura coletados agora:\n\n"
             + json.dumps(dados_json, indent=2, ensure_ascii=False)
@@ -525,6 +508,73 @@ def executar():
     # Salva no diretório historico_json dentro da pasta do script
     caminho_salvo = salvar_historico(payload_mercado, agora_dt)
     console.print(f"[dim]Historico salvo em: {caminho_salvo}[/dim]\n")
+
+def conversar_com_analista(pergunta, dados_json, historico):
+    """Responde uma pergunta do usuario sobre o cenario do dia.
+
+    Usa o provedor ativo (Gemini via google-genai ou Ollama local como fallback),
+    com SYSTEM_PROMPT_ANALISTA, o JSON do dia selecionado e o historico recente
+    do chat como contexto. Retorna (resposta_texto, modelo_usado).
+    """
+    cfg = carregar_config()
+    provedor = cfg.get("provedor_ia") or "gemini"
+    api_key = cfg.get("gemini_api_key")
+    modelo_gemini = cfg.get("modelo_gemini") or "gemini-3.5-flash-lite"
+
+    if not CONFIG_PATH.exists():
+        provedor = "gemini"
+        modelo_gemini = "gemini-3.5-flash-lite"
+        if not api_key and _HAS_STREAMLIT:
+            try:
+                api_key = st.secrets.get("gemini_api_key")
+            except Exception:
+                pass
+
+    contexto_dados = json.dumps(dados_json, indent=2, ensure_ascii=False)
+    historico_recente = ""
+    for m in (historico or [])[-6:]:
+        historico_recente += f"{m['role']}: {m['conteudo']}\n"
+
+    if provedor == "gemini" and api_key:
+        cliente = genai.Client(api_key=api_key)
+        conteudo_usuario = (
+            f"Dados do dia selecionado (JSON):\n{contexto_dados}\n\n"
+            f"Historico recente da conversa:\n{historico_recente}\n"
+            f"Pergunta do usuario: {pergunta}"
+        )
+        resposta = cliente.models.generate_content(
+            model=modelo_gemini,
+            contents=conteudo_usuario,
+            config=genai.types.GenerateContentConfig(
+                system_instruction=SYSTEM_PROMPT_ANALISTA,
+                temperature=0.3,
+                max_output_tokens=800,
+            ),
+        )
+        return (resposta.text or "Sem resposta do Gemini.", modelo_gemini)
+
+    # Fallback: Ollama local
+    modelo_ollama = obter_modelo_ollama()
+    if not modelo_ollama:
+        raise RuntimeError("Nenhum modelo Ollama disponível em localhost:11434")
+    sistema = (
+        SYSTEM_PROMPT_ANALISTA
+        + "\n\nDados do dia selecionado (JSON):\n"
+        + contexto_dados
+        + "\n\nHistorico recente da conversa:\n"
+        + historico_recente
+    )
+    payload = {
+        "model": modelo_ollama,
+        "system": sistema,
+        "prompt": f"Pergunta do usuario: {pergunta}",
+        "stream": False,
+        "options": {"temperature": 0.3, "num_predict": 800, "num_ctx": 4096},
+    }
+    resp = requests.post(f"{OLLAMA_BASE_URL}/api/generate", json=payload, timeout=120)
+    resp.raise_for_status()
+    return (resp.json().get("response", "Sem resposta do modelo."), modelo_ollama)
+
 
 if __name__ == "__main__":
     executar()

@@ -22,6 +22,8 @@ from morning_call_ai import (
     MOEDAS,
     data_por_extenso,
     executar as executar_morning_call,
+    SYSTEM_PROMPT_ANALISTA,
+    conversar_com_analista,
 )
 
 st.set_page_config(page_title="Morning Call B3", layout="wide", initial_sidebar_state="expanded")
@@ -431,7 +433,7 @@ with st.sidebar:
     st.divider()
     pagina = st.radio(
         "Navegação",
-        ["Visão Geral", "Ranking", "Agenda Econômica", "Parecer da IA", "Histórico"],
+        ["Visão Geral", "Ranking", "Agenda Econômica", "Análise da Inteligência", "Histórico"],
         label_visibility="collapsed",
     )
     st.divider()
@@ -584,7 +586,8 @@ elif pagina == "Agenda Econômica":
     else:
         st.info("Sem eventos econômicos agendados para hoje com esses filtros.")
 
-elif pagina == "Parecer da IA":
+elif pagina == "Análise da Inteligência":
+    st.subheader("Análise da Inteligência")
     parecer = dados.get("parecer_analista_ia") or ""
     win, wdo = extrair_vies(parecer)
     c1, c2 = st.columns(2)
@@ -609,6 +612,38 @@ elif pagina == "Parecer da IA":
             corpo = corpo.replace(alvo, "", 1)
     corpo = re.sub(r"^={5,}\s*", "", corpo, flags=re.M).strip()
     st.markdown(corpo if corpo else "_Parecer sem conteúdo disponível._")
+
+    st.divider()
+    with st.expander("🔍 Ver Prompt e Dados (JSON) enviados à Inteligência"):
+        st.markdown("**System prompt do analista:**")
+        st.code(SYSTEM_PROMPT_ANALISTA, language="text")
+        st.markdown("**Dados enviados (JSON do dia selecionado):**")
+        st.code(json.dumps(dados, indent=2, ensure_ascii=False), language="json")
+
+    st.divider()
+    st.markdown("### 💬 Conversar com o Analista sobre o Cenário de Hoje")
+    if selecionado:
+        if "chat_sessoes" not in st.session_state:
+            st.session_state.chat_sessoes = {}
+        mensagens = st.session_state.chat_sessoes.setdefault(selecionado, [])
+        for mensagem in mensagens:
+            with st.chat_message(mensagem["role"]):
+                st.markdown(mensagem["conteudo"])
+        if pergunta := st.chat_input(
+            "Pergunte algo sobre o cenário de hoje (ex: impacto do CPI no WDO, pontos de atenção no WIN)..."
+        ):
+            with st.chat_message("user"):
+                st.markdown(pergunta)
+            try:
+                resposta, modelo_usado = conversar_com_analista(pergunta, dados, mensagens)
+                with st.chat_message("assistant"):
+                    st.markdown(resposta)
+                mensagens.append({"role": "user", "conteudo": pergunta})
+                mensagens.append({"role": "assistant", "conteudo": resposta})
+            except Exception as erro:
+                st.error(f"Erro ao consultar o analista: {erro}")
+    else:
+        st.info("Selecione um pano de dados na barra lateral para conversar com o analista.")
 
 elif pagina == "Histórico":
     st.subheader("Panos salvos")
