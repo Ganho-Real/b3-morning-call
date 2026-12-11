@@ -427,7 +427,7 @@ def fig_ranking(dados):
 
 
 def mapa_interativo_html(dados):
-    """HTML com Plotly JS: mapa-mundi + lista lateral sincronizada por hover."""
+    """Mapa-múndi em SVG embutido (zero CDN) com lista lateral sincronizada por hover."""
     grupos = {}
     for cat, itens in dados["cotacoes"].items():
         for nome, v in itens.items():
@@ -435,108 +435,168 @@ def mapa_interativo_html(dados):
             if pais:
                 grupos.setdefault(pais, []).append((nome, v))
 
+    continentes = (
+        # América do Norte
+        "M 135 208 Q 105 165 95 125 Q 88 90 108 72 Q 132 55 168 50 Q 205 46 245 48 "
+        "Q 285 52 320 66 Q 350 86 360 118 Q 355 152 335 188 Q 310 212 280 220 "
+        "Q 245 224 205 218 Q 168 210 135 208 Z "
+        # América do Sul
+        "M 260 212 Q 245 185 240 150 Q 235 115 242 88 Q 252 70 270 68 "
+        "Q 295 68 312 92 Q 320 125 308 160 Q 298 198 288 232 Q 278 262 272 292 "
+        "Q 268 322 278 352 Q 292 382 305 408 Q 320 428 330 422 Q 338 400 330 365 "
+        "Q 318 330 305 300 Q 300 270 288 240 Q 275 218 260 212 Z "
+        # Europa
+        "M 480 150 Q 460 125 470 100 Q 485 78 505 70 Q 530 65 555 72 "
+        "Q 575 82 585 108 Q 580 135 565 162 Q 545 180 515 172 Q 490 162 480 150 Z "
+        # África
+        "M 460 200 Q 440 170 445 140 Q 455 110 480 100 Q 510 92 540 102 "
+        "Q 565 115 575 140 Q 580 170 560 200 Q 545 230 525 260 Q 505 295 495 330 "
+        "Q 485 365 490 395 Q 500 412 518 400 Q 535 385 530 350 Q 515 315 500 290 "
+        "Q 490 255 470 230 Q 465 215 460 200 Z "
+        # Ásia
+        "M 560 270 Q 545 235 555 200 Q 565 165 590 140 Q 615 115 645 105 "
+        "Q 680 95 720 95 Q 755 98 785 110 Q 815 130 835 155 Q 850 185 855 215 "
+        "Q 860 250 850 285 Q 835 315 810 330 Q 780 335 745 325 Q 710 315 685 305 "
+        "Q 660 295 640 285 Q 610 278 585 272 Q 570 268 560 270 Z "
+        # Oceania / Austrália
+        "M 820 360 Q 805 335 810 310 Q 820 290 840 285 Q 865 285 880 300 "
+        "Q 892 320 890 345 Q 885 375 865 385 Q 845 388 825 372 Q 810 365 820 360 Z "
+        # Antártida (faixa inferior)
+        "M 330 462 Q 430 458 500 460 Q 570 462 640 458 Q 710 455 780 460 "
+        "Q 850 465 900 470 Q 900 500 330 500 Z"
+    )
+
     pontos = []
     for pais, ativos in grupos.items():
         la, lo = PAIS_COORDS[pais]
+        x = (lo + 180) * (1000 / 360)
+        y = (90 - la) * (500 / 180)
         v = ativos[0][1]
-        var = v["variacao_percentual"] or 0
-        if var > 0:
+        tem_dado = v["ultimo_preco"] is not None
+        var = v["variacao_percentual"]
+        if tem_dado and var is not None and var >= 0:
             cor = COR_ALTA_EMERALDA
-        elif var < 0:
+            classe = "alta"
+        elif tem_dado and var is not None and var < 0:
             cor = COR_BAIXA_CORAL
+            classe = "baixa"
         else:
             cor = "#94a3b8"
+            classe = "neutro"
         pontos.append(
             {
                 "pais": pais,
-                "lat": la,
-                "lon": lo,
+                "x": round(x, 1),
+                "y": round(y, 1),
                 "cor": cor,
+                "classe": classe,
                 "ativo": ativos[0][0],
                 "preco": v["ultimo_preco"],
                 "var": var,
             }
         )
 
-    traces = []
-    linhas_html = []
+    circulos = []
+    linhas = []
     for i, p in enumerate(pontos):
-        if p["preco"] is not None:
-            texto = f"{p['pais']} — {p['ativo']}: {p['preco']:,.2f} ({p['var']:+.2f}%)"
-        else:
-            texto = f"{p['pais']} — sem dados"
-        traces.append(
-            {
-                "lat": [p["lat"]],
-                "lon": [p["lon"]],
-                "mode": "markers",
-                "marker": {"size": 13, "color": p["cor"]},
-                "text": texto,
-                "hoverinfo": "text",
-                "name": p["pais"],
-            }
+        circulos.append(
+            f'<circle cx="{p["x"]}" cy="{p["y"]}" r="6" fill="{p["cor"]}" '
+            f'class="ponto" data-idx="{i}" stroke="#0b0f19" stroke-width="2"/>'
         )
-        classe = "alta" if (p["var"] or 0) > 0 else ("baixa" if (p["var"] or 0) < 0 else "neutro")
-        preco = f"{p['preco']:,.2f}" if p["preco"] is not None else "N/D"
-        var = f"{p['var']:+.2f}%" if p["var"] is not None else "N/D"
-        tooltip = f"{p['pais']} — {p['ativo']}: {preco} ({var})"
-        linhas_html.append(
+        preco_txt = f"{p['preco']:,.2f}" if p["preco"] is not None else "N/D"
+        var_txt = f"{p['var']:+.2f}%" if p["var"] is not None else "N/D"
+        tooltip_txt = f"{p['pais']} — {p['ativo']}: {preco_txt} ({var_txt})"
+        linhas.append(
             "<div class='linha' data-idx='{}' title='{}'>"
             "<span class='nome'>{}</span>"
             "<span class='ativo'>{}</span>"
             "<span class='var {}'>{}</span>"
-            "</div>".format(i, tooltip, p["pais"], p["ativo"], classe, var)
+            "</div>".format(i, tooltip_txt, p["pais"], p["ativo"], classe, var_txt)
         )
 
-    lista_html = "".join(linhas_html)
-    traces_json = json.dumps(traces)
+    lista_html = "".join(linhas)
+    pontos_json = json.dumps(pontos)
 
-    html = (
+    template = (
         "<!DOCTYPE html><html><head><meta charset='utf-8'>"
-        "<script src='https://cdn.plot.ly/plotly-2.27.0.min.js' crossorigin='anonymous'></script>"
         "<style>"
-        "body{margin:0;font-family:system-ui,sans-serif;background:#0d0d0d;color:#f0efec}"
-        ".container{display:flex;height:620px}"
-        "#mapa{flex:3;height:100%}"
-        ".lista{flex:1;height:100%;overflow-y:auto;border-left:1px solid #2c2c2a;padding:10px}"
-        ".linha{display:flex;justify-content:space-between;padding:6px 8px;border-radius:6px;cursor:pointer}"
-        ".linha:hover{background:#131a2a}"
-        ".nome{font-weight:600}"
+        "*{box-sizing:border-box;margin:0;padding:0}"
+        "body{margin:0;background:#0b0f19;color:#f0efec;font-family:system-ui,sans-serif;height:100%;overflow:hidden}"
+        ".container{display:flex;height:100%}"
+        "#mapa{flex:3;position:relative;height:100%;background:#0b0f19}"
+        "svg{width:100%;height:100%;display:block;background:#0b0f19}"
+        ".continente{fill:#1e293b;stroke:#334155;stroke-width:1.5}"
+        ".ponto{cursor:pointer;transition:r 0.15s,filter 0.15s}"
+        ".lista{flex:1;height:100%;overflow-y:auto;border-left:1px solid #1e293b;padding:12px;background:#0b0f19}"
+        ".linha{display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-radius:6px;cursor:pointer;margin-bottom:6px;border:1px solid transparent}"
+        ".linha:hover{background:#131a2a;border-color:#334155}"
+        ".linha.ativo{background:#131a2a;border-color:#F59E0B}"
+        ".nome{font-weight:700;font-size:13px}"
+        ".ativo{font-size:12px;color:#94a3b8;margin-right:8px}"
+        ".var{font-size:12px;font-weight:700}"
         ".var.alta{color:#10B981}"
         ".var.baixa{color:#EF4444}"
         ".var.neutro{color:#94a3b8}"
-        "#tooltip{position:fixed;top:10px;right:10px;background:#131a2a;border:1px solid #3987e5;"
-        "padding:8px 12px;border-radius:6px;display:none;z-index:10;font-size:13px}"
+        "#tooltip{position:absolute;pointer-events:none;background:#0f172a;border:1px solid #334155;"
+        "padding:8px 10px;border-radius:7px;font-size:12px;color:#f0efec;display:none;z-index:20;"
+        "box-shadow:0 4px 12px rgba(0,0,0,0.45);max-width:220px;white-space:nowrap}"
+        "#tooltip b{color:#f0efec}"
+        ".titulo-mapa{position:absolute;top:10px;left:12px;font-size:13px;font-weight:700;color:#94a3b8;z-index:20}"
         "</style></head><body>"
+        "<div class='titulo-mapa'>Mapa-múndi — ativos monitorados</div>"
         "<div id='tooltip'></div>"
-        "<div class='container'><div id='mapa'></div><div class='lista' id='lista'>__LISTA__</div></div>"
+        "<div class='container'>"
+        "<div id='mapa'><svg viewBox='0 0 1000 500' xmlns='http://www.w3.org/2000/svg'>"
+        "<rect width='1000' height='500' fill='#0b0f19'/>"
+        "<path d='__CONTINENTES__' class='continente'/>"
+        "__PONTOS__"
+        "</svg></div>"
+        "<div class='lista' id='lista'>__LISTA__</div>"
+        "</div>"
         "<script>"
-        "var traces = __TRACES__;"
-        "var layout = {template:'plotly_dark',paper_bgcolor:'#0d0d0d',plot_bgcolor:'#0d0d0d',"
-        "font:{color:'#f0efec',size:12},margin:{l:0,r:0,t:28,b:0},showlegend:false,"
-        "geo:{projection:{type:'natural earth'},showland:true,landcolor:'#131a2a',"
-        "subunitcolor:'#2c2c2a',showcountries:true,showocean:true,oceancolor:'#0d0d0d',"
-        "lakecolor:'#0d0d0d'},title:{text:'Mapa-mund - ativos monitorados',x:0.02}};"
-        "Plotly.newPlot('mapa', traces, layout, {responsive:true});"
-        "function destacar(i){"
-        "  Plotly.restyle('mapa', {marker:{size:26,line:{width:4,color:'#FFD700'}}}, [i]);"
-        "  var tr = traces[i];"
-        "  var tt = document.getElementById('tooltip');"
-        "  tt.style.display = 'block';"
-        "  tt.textContent = tr.name + ' — ' + tr.text;"
+        "const pontos = __PONTOS_JSON__;"
+        "const tooltip = document.getElementById('tooltip');"
+        "function destacar(idx){"
+        "  document.querySelectorAll('.linha').forEach(el=>el.classList.remove('ativo'));"
+        "  document.querySelectorAll('.ponto').forEach(c=>{c.classList.remove('ativo');c.setAttribute('r','6');});"
+        "  const linha = document.querySelector('.linha[data-idx=\"'+idx+'\"]');"
+        "  const ponto = document.querySelector('.ponto[data-idx=\"'+idx+'\"]');"
+        "  if(linha) linha.classList.add('ativo');"
+        "  if(ponto){ ponto.classList.add('ativo'); ponto.setAttribute('r','11'); }"
+        "  const p = pontos[idx];"
+        "  const preco = p.preco !== null ? p.preco.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}) : 'N/D';"
+        "  const varTxt = p.var !== null ? (p.var>=0?'+':'')+p.var.toFixed(2)+'%' : 'N/D';"
+        "  const cls = p.var !== null ? (p.var>=0?'alta':(p.var<0?'baixa':'neutro')) : 'neutro';"
+        "  tooltip.innerHTML = '<div><b>'+p.pais+'</b> — '+p.ativo+'</div>'"
+        "    + '<div style=\"font-size:11px;color:#94a3b8;margin-top:3px\">Preço: '+preco+'</div>'"
+        "    + '<div style=\"font-size:11px;font-weight:700;margin-top:2px\">Variação: <span class=\"'+cls+'\">'+varTxt+'</span></div>';"
+        "  tooltip.style.display = 'block';"
         "}"
-        "function restaurar(i){"
-        "  Plotly.restyle('mapa', {marker:{size:13,line:{width:0}}}, [i]);"
-        "  document.getElementById('tooltip').style.display = 'none';"
+        "function restaurar(){"
+        "  document.querySelectorAll('.linha').forEach(el=>el.classList.remove('ativo'));"
+        "  document.querySelectorAll('.ponto').forEach(c=>{c.classList.remove('ativo');c.setAttribute('r','6');});"
+        "  tooltip.style.display = 'none';"
         "}"
-        "var els = document.querySelectorAll('.linha');"
-        "els.forEach(function(el){"
-        "  el.addEventListener('mouseover', function(){ destacar(el.getAttribute('data-idx')); });"
-        "  el.addEventListener('mouseout', function(){ restaurar(el.getAttribute('data-idx')); });"
+        "document.querySelectorAll('.linha').forEach(el=>{"
+        "  el.addEventListener('mouseover',()=>destacar(el.getAttribute('data-idx')));"
+        "  el.addEventListener('mouseout',restaurar);"
+        "});"
+        "document.querySelectorAll('.ponto').forEach(c=>{"
+        "  c.addEventListener('mouseover',()=>destacar(c.getAttribute('data-idx')));"
+        "  c.addEventListener('mouseout',restaurar);"
+        "});"
+        "document.addEventListener('mousemove',(e)=>{"
+        "  if(tooltip.style.display === 'block'){"
+        "    tooltip.style.left = (e.clientX + 14) + 'px';"
+        "    tooltip.style.top = (e.clientY + 10) + 'px';"
+        "  }"
         "});"
         "</script></body></html>"
     )
-    return html.replace("__LISTA__", lista_html).replace("__TRACES__", traces_json)
+    return (template.replace("__CONTINENTES__", continentes)
+                    .replace("__PONTOS__", "".join(circulos))
+                    .replace("__LISTA__", lista_html)
+                    .replace("__PONTOS_JSON__", pontos_json))
 
 
 # ----------------------------- UI -----------------------------

@@ -7,36 +7,39 @@ Dashboard de pré-abertura da B3 que combina **Google Gemini** (nuvem) e **Ollam
 Todas as telas abaixo foram capturadas do servidor Streamlit local (`http://localhost:8501`) em viewport `1440×900`.
 
 ### 01 — Visão Geral
-KPIs de pré-abertura (S&P 500, Nasdaq 100, DXY, Treasury 10Y, VIX, Ouro), mapa-múndi dos ativos e tabela completa de cotações.
+Barra superior ao vivo com IBOV/WIN e Dólar Comercial/WDO, KPIs de pré-abertura (S&P 500, Nasdaq 100, DXY, Treasury 10Y, VIX, Ouro) e o mapa-múndi interativo dos ativos.
 
 ![Visão Geral](docs/prints/01_visao_geral.png)
 
 ### 02 — Ranking
-Gráfico de barras horizontais com a variação do dia dos ativos (maior → menor) e a respectiva tabela de ranking.
+Gráfico de barras horizontais com a variação do dia dos ativos (maior → menor), porcentagem dentro de cada barra e a respectiva tabela de ranking.
 
 ![Ranking](docs/prints/02_ranking.png)
 
-### 03 — Agenda Econômica
-Tabela da agenda econômica do dia com eventos traduzidos, projeção/anterior, importância e **coluna Fonte**. Inclui resumo das fontes coletadas no topo e filtros da barra lateral por Moeda/País e Importância.
+### 03 — Agente Rastreador Econômico
+Tabela da agenda econômica do dia com eventos traduzidos, projeção/anterior, importância e coluna Fonte. Inclui o radar de notícias RSS com fontes customizáveis pelo usuário, com proteções SSRF e XSS.
 
-![Agenda Econômica](docs/prints/03_agenda_economica.png)
+![Agente Rastreador Econômico](docs/prints/03_agenda_economica.png)
 
-### 04 — Parecer da IA
-Placar de viés do Mini Índice (WIN) e Mini Dólar (WDO), seguido do parecer institucional do analista de IA.
+### 04 — Análise da Inteligência
+Placar de viés do Mini Índice (WIN) e Mini Dólar (WDO), editor de prompt do analista na interface, parecer institucional e chat livre contextualizado com o analista de IA.
 
-![Parecer da IA](docs/prints/04_parecer_ia.png)
+![Análise da Inteligência](docs/prints/04_parecer_ia.png)
 
 ---
 
 ## Principais Funcionalidades
 
 - **Monitoramento de 21 ativos globais** agrupados por categoria (futuros EUA, commodities, juros/moedas, Ásia/Europa, ADRs Brasil, cripto), com preço e variação do dia.
-- **Agente de Calendário Econômico multi-fonte** (`ag_cal_eco.py`): varre Forex Factory JSON, TradingView Calendar e feeds RSS brasileiros (InfoMoney/Investing BR) com `timeout=8 s` por fonte; deduplica eventos (mesma moeda + horário + título similar), combina fontes (ex: "Forex Factory + TradingView") e preserva projeção/anterior.
+- **Agente de Calendário Econômico multi-fonte** (`ag_cal_eco.py`): varre Forex Factory JSON, TradingView Calendar e feeds RSS brasileiros (InfoMoney/Investing BR) com `timeout=8 s` por fonte; deduplica eventos (mesma moeda + horário + título similar), combina fontes e preserva projeção/anterior.
 - **Tradução com memória**: títulos traduzidos para português financeiro natural via dicionário estático (`dicionario_traducoes.json`) e lote único pelo Google Gemini (`gemini-3.5-flash-lite`) apenas para termos não mapeados, sem misturar inglês e português.
 - **Histórico automático em JSON** (`historico_json/`): cada execução grava um pano (`panorama_YYYY-MM-DD_HH-MM-SS.json`) com cotações, agenda, parecer e fontes consultadas.
 - **Interface de terminal** (`iniciar.py` / `iniciar.bat`): menu interativo que mantém o terminal visível, com saldo ao vivo via MT5 e ordem só após risco PASS + confirmação do usuário.
-- **Painel web interativo** (`app_web.py`): dashboard Streamlit em tema dark (Plotly) com mapa-múndi, ranking de variação, página de agenda com filtros e página de parecer da IA.
+- **Painel web interativo** (`app_web.py`): dashboard Streamlit em tema dark com mapa-múndi em SVG embutido (sem dependência de CDN), ranking de variação com porcentagem dentro das barras, página de agenda com filtros e página de análise da IA.
+- **Mapa-múndi interativo (SVG, zero CDN)**: fundo `#0b0f19`, continentes em `#1e293b` com contorno `#334155`, bolinhas esmeralda (`#10B981`) para alta e coral (`#EF4444`) para queda, posicionadas por latitude/longitude (`x = (lon + 180) × 1000/360`, `y = (90 − lat) × 500/180`). Hover em qualquer linha da lista lateral ou na bolinha cresce a marca, acende um halo de brilho e exibe um tooltip flutuante com País, Ativo, Último Preço e Variação %.
 - **Barra de cotações ao vivo** (`app_web.py`, `render_barra_ao_vivo`): dois cartões no topo da Visão Geral (IBOV/WIN e Dólar Comercial / WDO) com preço e variação em tempo real via `yfinance`, atualizados a cada 30s com `@st.fragment`, status do pregão (09h00–18h25 BRT) e referências EWZ/DXY.
+- **Página Análise da Inteligência**: editor de prompt do analista na interface (`st.text_area` + "Salvar Prompt", gravado em `config.json`), parecer institucional e chat livre contextualizado (`st.chat_message` / `st.chat_input`) com Gemini ou Ollama, histórico de conversa por pano de dados.
+- **Agente Rastreador Econômico**: calendário multi-fonte + radar de notícias RSS customizáveis (`st.text_input` + "Adicionar Fonte", salvo em `fontes_noticias.json`). Proteções: validação de URL que bloqueia endereços locais/privados/loopback (mitigação SSRF) e escape de títulos com validação de esquema `http/https` nos links renderizados (mitigação XSS).
 
 ---
 
@@ -77,9 +80,10 @@ Placar de viés do Mini Índice (WIN) e Mini Dólar (WDO), seguido do parecer in
 ├── iniciar.py                     # Orquestrador e menu interativo do terminal
 ├── iniciar.bat                    # Inicializa o terminal (cmd /K + pause)
 ├── morning_call_ai.py             # Coleta de cotações, agenda (via ag_cal_eco) e parecer IA; salva panorama JSON
-├── ag_cal_eco.py                  # Agente de calendário econômico (3 fontes, dedup, tradução com memória)
-├── app_web.py                     # Dashboard Streamlit (Visão Geral, Ranking, Agenda, Parecer IA, Histórico)
-├── config.json                    # Configurações (provedor_ia, modelo_ollama, gemini_api_key, modelo_gemini)
+├── ag_cal_eco.py                  # Agente de calendário econômico (múltiplas fontes, dedup, tradução com memória, validação SSRF/XSS)
+├── app_web.py                     # Dashboard Streamlit (Visão Geral, Ranking, Agente Rastreador Econômico, Análise da Inteligência, Histórico)
+├── config.json                    # Configurações (provedor_ia, modelo_ollama, gemini_api_key, modelo_gemini, prompt_analista_custom)
+├── fontes_noticias.json           # Fontes RSS customizadas pelo usuário (gerado automaticamente)
 ├── dicionario_traducoes.json      # Memória persistente de traduções (gerado automaticamente)
 ├── requirements.txt               # Dependências Python
 ├── .streamlit/
@@ -92,9 +96,10 @@ Placar de viés do Mini Índice (WIN) e Mini Dólar (WDO), seguido do parecer in
 **Papel de cada arquivo principal:**
 - `iniciar.py`: orquestrador; menu que mantém o terminal visível; integra cotações, agenda e IA.
 - `morning_call_ai.py`: coleta cotações globais (yfinance), delega a agenda a `ag_cal_eco`, gera o parecer via Gemini ou Ollama e grava o pano JSON.
-- `ag_cal_eco.py`: agente dedicado à agenda econômica; fontes Forex Factory, TradingView e RSS Brasil; deduplicação e tradução com memória.
+- `ag_cal_eco.py`: agente dedicado à agenda econômica; fontes Forex Factory, TradingView e RSS Brasil; deduplicação, tradução com memória e validações de segurança (SSRF/XSS).
 - `app_web.py`: painel web Streamlit em tema dark; consome os panos salvos sem alterar `iniciar.py` nem `morning_call_ai.py`.
-- `config.json`: chaves e modelos (a chave do Gemini é lida apenas em tempo de execução, nunca gravada no código).
+- `config.json`: chaves, modelos e o prompt custom do analista (a chave da Gemini é lida apenas em tempo de execução, nunca gravada no código nem impressa nos logs).
+- `fontes_noticias.json`: lista de feeds RSS adicionados pelo usuário na página do Agente Rastreador Econômico.
 - `dicionario_traducoes.json`: memória de traduções enriquecida automaticamente pelo agente.
 
 ---
@@ -136,8 +141,19 @@ O `iniciar.bat` abre o terminal com `cmd /K + pause`. No menu, escolha a opção
 ```powershell
 streamlit run app_web.py
 ```
-Acesse `http://localhost:8501`. No sidebar você navega pelas páginas (Visão Geral, Ranking, Agenda Econômica, Parecer da IA, Histórico) e pode regenerar os dados com o botão "Atualizar dados agora (rodar Morning Call)".
+Acesse `http://localhost:8501`. No sidebar você navega pelas páginas (Visão Geral, Ranking, Agente Rastreador Econômico, Análise da Inteligência, Histórico) e pode regenerar os dados com o botão "Atualizar dados agora (rodar Morning Call)".
 
 ---
+
+## Deploy Seguro no Streamlit Cloud
+
+Para publicar no Streamlit Cloud de forma segura:
+
+1. Adicione o repositório ao Streamlit Cloud e defina a branch `main`.
+2. No painel do app, em **Settings → Secrets**, insira a chave da Gemini no formato `gemini_api_key = "<SUA_CHAVE>"`. Não coloque a chave no código nem no `config.json` do repositório público.
+3. O `config.json` versionado deve manter `"provedor_ia": "gemini"` e `"modelo_gemini": "gemini-3.5-flash"`, mas a chave real vem dos Secrets.
+4. Defina o arquivo `senha_acesso` (ou proteja o app com autenticação do Streamlit Cloud) para evitar acesso não autorizado ao painel de análise e ao editor de prompt.
+5. Verifique se `requirements.txt` lista todas as dependências (incluindo `feedparser`, `google-genai`, `yfinance`, `requests`, `plotly`, `streamlit`).
+6. Os panos são gerados em tempo real pelo botão "Atualizar dados agora"; não é necessário versionar `historico_json/`.
 
 > **Nota:** as capturas em `docs/prints/` refletem o estado do dashboard em `http://localhost:8501` com o pano mais recente gerado pelo Morning Call.
