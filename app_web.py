@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 import plotly.graph_objects as go
 import streamlit as st
+import yfinance as yf
 
 from morning_call_ai import (
     HISTORICO_DIR,
@@ -44,6 +45,67 @@ st.markdown(
         font-size: 20px;
         font-weight: 700;
         margin: 0;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+st.markdown(
+    """
+    <style>
+    .ao-vivo-bar {
+        display: flex;
+        gap: 12px;
+        margin: 8px 0 16px 0;
+    }
+    .ao-vivo-card {
+        flex: 1;
+        border: 1px solid rgba(255, 255, 255, 0.10);
+        border-radius: 10px;
+        padding: 14px 18px;
+        background: #0f172a;
+        box-sizing: border-box;
+    }
+    .ao-vivo-titulo {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.12em;
+        color: #64748b;
+        margin: 0 0 4px 0;
+    }
+    .ao-vivo-subtitulo {
+        font-size: 10px;
+        color: #94a3b8;
+        margin: 0 0 8px 0;
+    }
+    .ao-vivo-valor {
+        font-size: 28px;
+        font-weight: 800;
+        margin: 0 0 4px 0;
+        letter-spacing: -0.5px;
+    }
+    .ao-vivo-delta {
+        font-size: 14px;
+        font-weight: 700;
+        margin: 0 0 6px 0;
+    }
+    .ao-vivo-status {
+        font-size: 11px;
+        font-weight: 600;
+        margin: 0 0 8px 0;
+    }
+    .ao-vivo-ref {
+        font-size: 10px;
+        color: #94a3b8;
+        margin: 0;
+    }
+    .ao-vivo-atualizado {
+        font-size: 9px;
+        color: #64748b;
+        margin-top: 6px;
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+        padding-top: 6px;
     }
     </style>
     """,
@@ -92,6 +154,95 @@ PAIS_POR_ATIVO = {
 COR_ALTA = "#0ca30c"   # status good (dark, >= 3:1) — sempre com label textual
 COR_BAIXA = "#d03b3b"  # status critical (dark, >= 3:1) — sempre com label textual
 COR_SERIE = "#3987e5"  # categorical slot 1, dark mode
+
+COR_ALTA_EMERALDA = "#10B981"  # verde esmeralda para alta ao vivo
+COR_BAIXA_CORAL = "#EF4444"    # vermelho coral para baixa ao vivo
+
+
+@st.cache_data(ttl=15)
+def buscar_cotacao_b3_ao_vivo():
+    """Busca cotações ao vivo via yfinance (ttl=15s): ^BVSP (IBOV/WIN), EWZ, BRL=X (USD/BRL/WDO) e DXY."""
+    def _buscar(ticker):
+        try:
+            info = yf.Ticker(ticker).info
+            return {
+                "ultimo_preco": info.get("regularMarketPrice"),
+                "variacao_percentual": info.get("regularMarketChangePercent"),
+                "horario": datetime.now(BR_TZ).strftime("%H:%M:%S"),
+            }
+        except Exception:
+            return {"ultimo_preco": None, "variacao_percentual": None, "horario": None}
+
+    return {
+        "ibov": _buscar("^BVSP"),
+        "ewz": _buscar("EWZ"),
+        "usdbrl": _buscar("BRL=X"),
+        "dxy": _buscar("DX-Y.NYB"),
+    }
+
+
+def status_pregao():
+    """Retorna (texto, eh_aberto) com base no horário de Brasília (09h00-18h25 = pregão aberto)."""
+    agora = datetime.now(BR_TZ)
+    inicio = agora.replace(hour=9, minute=0, second=0, microsecond=0)
+    fim = agora.replace(hour=18, minute=25, second=0, microsecond=0)
+    eh_aberto = inicio <= agora <= fim
+    return ("Pregão Aberto" if eh_aberto else "Pré-Abertura / Fechado", eh_aberto)
+
+
+@st.fragment(run_every=30)
+def render_barra_ao_vivo():
+    """Renderiza os dois cartões de destaque ao vivo no topo da Visão Geral, atualizados a cada 30s."""
+    cotacoes = buscar_cotacao_b3_ao_vivo()
+    texto_status, eh_aberto = status_pregao()
+
+    ibov = cotacoes["ibov"]
+    ewz = cotacoes["ewz"]
+    usdbrl = cotacoes["usdbrl"]
+    dxy = cotacoes["dxy"]
+
+    # --- Cartão esquerdo: ÍNDICE B3 (IBOV / WIN) ---
+    preco_ibov = ibov["ultimo_preco"]
+    var_ibov = ibov["ultimo_preco"] is not None and ibov["variacao_percentual"] is not None
+    cor_ibov = COR_ALTA_EMERALDA if var_ibov and ibov["variacao_percentual"] > 0 else (
+        COR_BAIXA_CORAL if var_ibov else "#94a3b8"
+    )
+    delta_ibov = (
+        f"{ibov['variacao_percentual']:+.2f}%" if var_ibov else "N/D"
+    )
+    exibir_ewz = not eh_aberto and ewz["variacao_percentual"] is not None
+    ref_ewz = f"• EWZ ao vivo: {ewz['variacao_percentual']:+.2f}%" if exibir_ewz else ""
+
+    col1, col2 = st.columns(2)
+    with col1:
+        st.markdown(
+            f"""
+            <div class="ao-vivo-card">
+                <p class="ao-vivo-titulo">ÍNDICE B3 — IBOV / WIN</p>
+                <p class="ao-vivo-valor">{preco_ibov:,.2f} pts</p>
+                <p class="ao-vivo-delta" style="color:{cor_ibov}">{delta_ibov}</p>
+                <p class="ao-vivo-status">{texto_status}</p>
+                {f"<p class=\"ao-vivo-ref\">{ref_ewz}</p>" if ref_ewz else ""}
+                <p class="ao-vivo-atualizado">Atualizado: {ibov['horario']}</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    with col2:
+        st.markdown(
+            f"""
+            <div class="ao-vivo-card">
+                <p class="ao-vivo-titulo">DÓLAR COMERCIAL — USDBRL / WDO</p>
+                <p class="ao-vivo-valor">R$ {preco_usd:,.4f}</p>
+                <p class="ao-vivo-delta" style="color:{cor_usd}">{delta_usd}</p>
+                <p class="ao-vivo-status">{pts_usd} pts</p>
+                {f"<p class=\"ao-vivo-ref\">{ref_dxy}</p>" if ref_dxy else ""}
+                <p class="ao-vivo-atualizado">Atualizado: {usdbrl['horario']}</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
 
 def listar_historicos():
@@ -311,6 +462,7 @@ st.title("Morning Call B3 — Pré-Abertura")
 st.caption(f"Pano: {hora}  •  Modelo de IA: {modelo}")
 
 if pagina == "Visão Geral":
+    render_barra_ao_vivo()
     destaques = [
         ("S&P 500 Futuro", "S&P 500"),
         ("Nasdaq 100 Futuro", "Nasdaq 100"),
