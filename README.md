@@ -33,7 +33,7 @@ Placar de viés do Mini Índice (WIN) e Mini Dólar (WDO), editor de prompt do a
 - **Monitoramento de 21 ativos globais** agrupados por categoria (futuros EUA, commodities, juros/moedas, Ásia/Europa, ADRs Brasil, cripto), com preço e variação do dia.
 - **Agente de Calendário Econômico multi-fonte** (`ag_cal_eco.py`): varre Forex Factory JSON, TradingView Calendar e feeds RSS brasileiros (InfoMoney/Investing BR) com `timeout=8 s` por fonte; deduplica eventos (mesma moeda + horário + título similar), combina fontes e preserva projeção/anterior.
 - **Tradução com memória**: títulos traduzidos para português financeiro natural via dicionário estático (`dicionario_traducoes.json`) e lote único pelo Google Gemini (`gemini-3.5-flash-lite`) apenas para termos não mapeados, sem misturar inglês e português.
-- **Histórico automático em JSON** (`historico_json/`): cada execução grava um pano (`panorama_YYYY-MM-DD_HH-MM-SS.json`) com cotações, agenda, parecer e fontes consultadas.
+- **Histórico automático em JSON** (`historico_json/`): cada execução grava um pano (`panorama_YYYY-MM-DD_HH-MM-SS.json`) com data e hora de São Paulo no nome do arquivo e no conteúdo (`data_hora_brasilia`, `dia_semana` e `timestamp_iso` com fuso `-03:00`), cotações, agenda, parecer e fontes consultadas, para a IA não seguir o horário do servidor.
 - **Interface de terminal** (`iniciar.py` / `iniciar.bat`): menu interativo que mantém o terminal visível, com saldo ao vivo via MT5 e ordem só após risco PASS + confirmação do usuário.
 - **Painel web interativo** (`app_web.py`): dashboard Streamlit em tema dark com mapa-múndi em SVG embutido (sem dependência de CDN), ranking de variação com porcentagem dentro das barras, página de agenda com filtros e página de análise da IA.
 - **Mapa-múndi interativo (SVG, zero CDN)**: fundo `#0b0f19`, continentes em `#1e293b` com contorno `#334155`, bolinhas esmeralda (`#10B981`) para alta e coral (`#EF4444`) para queda, posicionadas por latitude/longitude (`x = (lon + 180) × 1000/360`, `y = (90 − lat) × 500/180`). Hover em qualquer linha da lista lateral ou na bolinha cresce a marca, acende um halo de brilho e exibe um tooltip flutuante com País, Ativo, Último Preço e Variação %.
@@ -88,7 +88,7 @@ Placar de viés do Mini Índice (WIN) e Mini Dólar (WDO), editor de prompt do a
 ├── requirements.txt               # Dependências Python
 ├── .streamlit/
 │   └── config.toml                # Tema dark do Streamlit
-├── historico_json/                # Panos salvos (panorama_YYYY-MM-DD_HH-MM-SS.json)
+├── historico_json/                # Panos salvos (panorama_YYYY-MM-DD_HH-MM-SS.json, em horário de São Paulo)
 └── docs/
     └── prints/                    # Capturas de tela do dashboard (01 a 04)
 ```
