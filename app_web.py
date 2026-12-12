@@ -6,6 +6,7 @@ agenda econômica e o parecer do analista de IA. Não altera iniciar.py nem
 morning_call_ai.py — apenas reusa as funções e dados deles.
 """
 import json
+import logging
 import re
 import textwrap
 from datetime import datetime
@@ -807,13 +808,38 @@ elif pagina == "Análise da Inteligência":
                 f'<p class="vies-valor">{wdo.split(":", 1)[-1].strip()}</p></div>',
                 unsafe_allow_html=True,
             )
+    # Diagnóstico claro de falha de IA: consultar_gemini/consultar_ollama gravam
+    # o erro como texto do parecer quando a chamada não levanta exceção.
+    parecer_erro = bool(parecer) and ("Erro ao consultar" in parecer or parecer.startswith("[red]"))
+    if parecer_erro:
+        st.error(
+            "Falha da IA ao gerar o parecer. Verifique a chave da API, o modelo e a conexão, "
+            "e tente gerar a análise novamente."
+        )
+
     st.divider()
     corpo = parecer
     for alvo in (win, wdo):
         if alvo:
             corpo = corpo.replace(alvo, "", 1)
     corpo = re.sub(r"^={5,}\s*", "", corpo, flags=re.M).strip()
-    st.markdown(corpo if corpo else "_Parecer sem conteúdo disponível._")
+
+    tem_conteudo = bool(corpo) and not parecer_erro
+    if tem_conteudo:
+        st.markdown(corpo)
+    else:
+        st.markdown("_Parecer sem conteúdo disponível._")
+
+    if not tem_conteudo:
+        if st.button("Gerar Análise da Inteligência Agora", width="stretch"):
+            with st.spinner("Gerando o parecer do analista de IA..."):
+                try:
+                    executar_morning_call()
+                except Exception as e:
+                    logging.exception("Falha ao gerar a analise da inteligencia")
+                    st.error("Falha ao gerar a analise. Verifique a chave da API, o modelo e a conexao, e tente novamente.")
+                else:
+                    st.rerun()
 
     st.divider()
     with st.expander("⚙️ Editar Prompt do Analista"):
@@ -827,6 +853,14 @@ elif pagina == "Análise da Inteligência":
         if st.button("Salvar Prompt", width="stretch"):
             if salvar_prompt_custom(prompt_editado):
                 st.success("Prompt salvo. Ele sera usado no parecer e no chat.")
+                with st.spinner("Regenerando a analise com o novo prompt..."):
+                    try:
+                        executar_morning_call()
+                    except Exception as e:
+                        logging.exception("Falha ao regenerar a analise com o novo prompt")
+                        st.error("Falha ao regenerar a analise com o novo prompt. Verifique a chave da API, o modelo e a conexao, e tente novamente.")
+                    else:
+                        st.rerun()
             else:
                 st.error("Não foi possível salvar o prompt.")
 
