@@ -453,6 +453,7 @@ def executar():
 
     payload_mercado = {
         "data_hora_brasilia": agora_str,
+        "dia_semana": DIAS_SEMANA[agora_dt.weekday()],
         "timestamp_iso": agora_dt.isoformat(),
         "modelo_ia_utilizado": None,
         "cotacoes": {},
