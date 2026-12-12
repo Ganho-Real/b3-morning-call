@@ -15,7 +15,6 @@ import asyncio
 import requests
 import tempfile
 import io
-import textwrap
 import math
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -98,8 +97,14 @@ if _exige_autenticacao():
             st.error("Senha incorreta.")
     st.stop()
 
+
+def _html(bloco):
+    """Remove espaco inicial de cada linha do HTML para nao virar bloco de codigo Markdown."""
+    return "\n".join(linha.lstrip() for linha in bloco.splitlines())
+
+
 st.markdown(
-    """
+    _html("""
     <style>
     .vies-card {
         border: 1px solid rgba(255, 255, 255, 0.10);
@@ -120,12 +125,12 @@ st.markdown(
         margin: 0;
     }
     </style>
-    """,
+    """),
     unsafe_allow_html=True,
 )
 
 st.markdown(
-    """
+    _html("""
     <style>
     .ao-vivo-bar {
         display: flex;
@@ -193,7 +198,7 @@ st.markdown(
         font-size: 1.05rem !important;
     }
     </style>
-    """,
+    """),
     unsafe_allow_html=True,
 )
 
@@ -367,8 +372,16 @@ def buscar_cotacao_b3_ao_vivo():
 
 
 def status_pregao():
-    """Retorna (texto, eh_aberto) com base no horário de Brasília (09h00-18h25 = pregão aberto)."""
+    """Retorna (texto, eh_aberto) com base no horário de Brasília (09h00-18h25 = pregão aberto).
+
+    Respeita fim de semana e feriados da B3, ficando consistente com classificar_sessao_ativo:
+    no fim de semana ou feriado o pregão nunca está aberto, mesmo que o relógio caia na janela 09-18h25.
+    """
     agora = datetime.now(BR_TZ)
+    if agora.weekday() >= 5:
+        return "FECHADO / FIM DE SEMANA", False
+    if _eh_feriado_b3(agora):
+        return "FECHADO (FERIADO)", False
     inicio = agora.replace(hour=9, minute=0, second=0, microsecond=0)
     fim = agora.replace(hour=18, minute=25, second=0, microsecond=0)
     eh_aberto = inicio <= agora <= fim
@@ -586,7 +599,7 @@ def render_barra_ao_vivo():
     col1, col2, col3 = st.columns(3)
     with col1:
         st.markdown(
-            textwrap.dedent(f"""
+            _html(f"""
             <div class="ao-vivo-card">
                 <p class="ao-vivo-titulo">ÍNDICE B3 — IBOV / WIN</p>
                 <p class="ao-vivo-valor" style="font-size: 46px; font-weight: 800; line-height: 1.15; margin: 6px 0;">{_fmt_valor(preco_ibov, ',.2f', '', ' pts')}</p>
@@ -616,7 +629,7 @@ def render_barra_ao_vivo():
 
     with col2:
         st.markdown(
-            f"""
+            _html(f"""
             <div class="ao-vivo-card">
                 <p class="ao-vivo-titulo">DÓLAR COMERCIAL — USDBRL / WDO</p>
                 <p class="ao-vivo-valor" style="font-size: 46px; font-weight: 800; line-height: 1.15; margin: 6px 0;">R$ {_fmt_valor(preco_usd, ',.4f', '', '')}</p>
@@ -625,7 +638,7 @@ def render_barra_ao_vivo():
                 {ref_dxy_html}
                 <p class="ao-vivo-atualizado">Atualizado: {usdbrl['horario']}</p>
             </div>
-            """,
+            """),
             unsafe_allow_html=True,
         )
 
@@ -639,7 +652,7 @@ def render_barra_ao_vivo():
 
     with col3:
         st.markdown(
-            textwrap.dedent(f"""
+            _html(f"""
             <div class="ao-vivo-card">
                 <p class="ao-vivo-titulo">BITCOIN — BTC-USD (CRIPTO 24/7)</p>
                 <p class="ao-vivo-valor" style="font-size: 46px; font-weight: 800; line-height: 1.15; margin: 6px 0;">$ {_fmt_valor(preco_btc, ',.2f', '', '')}</p>
