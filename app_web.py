@@ -11,11 +11,15 @@ import json
 import logging
 import os
 import re
+import asyncio
+import tempfile
+import io
 import textwrap
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import edge_tts
 import plotly.graph_objects as go
 import streamlit as st
 import yfinance as yf
@@ -365,6 +369,46 @@ def limpar_estrelas(s):
     s = re.sub(r"\[.*?\]", "", s or "")
     s = s.replace("***", "Alto").replace("**", "Médio").replace("*", "Baixo").strip()
     return s or "-"
+
+
+def limpar_texto_para_audio(texto):
+    """Remove marcações visuais que soariam estranhas quando lidas em voz alta."""
+    if not texto:
+        return ""
+    t = texto
+    t = t.replace("========", " ").replace("=====", " ")
+    t = t.replace("***", " ").replace("**", " ").replace("*", " ")
+    t = t.replace("#", " ")
+    t = re.sub(r"\s+", " ", t).strip()
+    return t
+
+
+async def _synthesizar_audio_edge_tts(texto, caminho_saida):
+    """Gera arquivo MP3 com edge-tts (voz pt-BR-AntonioNeural, rate +12%)."""
+    communicate = edge_tts.Communicate(
+        texto,
+        voice="pt-BR-AntonioNeural",
+        rate="+12%",
+    )
+    await communicate.save(caminho_saida)
+
+
+def gerar_audio_edge_tts(texto):
+    """Retorna bytes MP3 do texto narrado via edge-tts."""
+    texto_limpo = limpar_texto_para_audio(texto)
+    if not texto_limpo:
+        return b""
+    with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
+        caminho_tmp = tmp.name
+    try:
+        asyncio.run(_synthesizar_audio_edge_tts(texto_limpo, caminho_tmp))
+        with open(caminho_tmp, "rb") as f:
+            return f.read()
+    finally:
+        try:
+            os.unlink(caminho_tmp)
+        except Exception:
+            pass
 
 
 def extrair_vies(texto):
@@ -878,6 +922,25 @@ elif pagina == "Análise da Inteligência":
         st.markdown(corpo)
     else:
         st.markdown("_Parecer sem conteúdo disponível._")
+
+    # Botão de narração em áudio do parecer
+    st.divider()
+    col_audio, _ = st.columns([1, 4])
+    with col_audio:
+        if st.button("🔊 Ouvir Análise em Áudio", width="stretch"):
+            if not corpo:
+                st.warning("Não há conteúdo de áudio para narrar.")
+            else:
+                with st.spinner("Gerando narração em áudio..."):
+                    try:
+                        audio_bytes = gerar_audio_edge_tts(corpo)
+                        if audio_bytes:
+                            st.audio(audio_bytes, format="audio/mp3", autoplay=True)
+                        else:
+                            st.error("Não foi possível gerar o áudio.")
+                    except Exception as e:
+                        logging.exception("Falha ao gerar áudio com edge-tts")
+                        st.error("Falha ao gerar a narração em áudio.")
 
     st.divider()
     with st.expander("⚙️ Editar Prompt do Analista"):
