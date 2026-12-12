@@ -152,6 +152,25 @@ PALAVRAS_CHAVE_POR_CATEGORIA = {
 }
 
 
+PESOS_CATEGORIA_WIN_WDO = {
+    "fiscal_congresso": 3,
+    "juros_inflacao": 3,
+    "fluxo_geopolitica": 2,
+    "commodities_b3": 2,
+}
+
+
+def score_win_wdo(categorias, palavras_chave):
+    """Score numerico de relevancia para WIN/WDO.
+
+    Soma os pesos das categorias casadas mais a quantidade de palavras-chave casadas,
+    sem perder as notícias de menor score (apenas ordena/destaque).
+    """
+    total = sum(PESOS_CATEGORIA_WIN_WDO.get(c, 0) for c in (categorias or []))
+    total += sum(len(v) for v in (palavras_chave or {}).values())
+    return total
+
+
 def categorias_palavras_chave(texto):
     """Retorna (categorias, {categoria: [palavras casadas]}) que batem no texto normalizado."""
     texto_n = _normalizar(texto)
@@ -173,6 +192,7 @@ def _marcar_evento(ev):
     categorias, palavras = categorias_palavras_chave(texto)
     ev["categorias"] = categorias
     ev["palavras_chave"] = palavras
+    ev["score_win_wdo"] = score_win_wdo(categorias, palavras)
     return ev
 
 
@@ -441,6 +461,7 @@ def rastrear_noticias_mercado(fontes_extras=None):
                 noticias.append(noticia)
         except Exception:
             continue
+    noticias.sort(key=lambda n: n.get("score_win_wdo", 0), reverse=True)
     return noticias
 
 

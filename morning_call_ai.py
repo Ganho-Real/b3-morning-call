@@ -446,13 +446,13 @@ def resumo_noticias_win_wdo(noticias, eventos):
     for n in (noticias or [])[:6]:
         titulo = n.get("titulo") or ""
         if titulo:
-            itens.append(f"- {titulo} ({n.get('fonte') or ''})")
+            itens.append(f"- {titulo} ({n.get('fonte') or ''}) [WIN/WDO {n.get('score_win_wdo', 0)}]")
     for ev in (eventos or [])[:6]:
         categorias = ev.get("categorias") or []
         if categorias:
             itens.append(
                 f"- {ev.get('horario','')} {ev.get('evento','')} ({ev.get('moeda','')}) "
-                f"[{', '.join(categorias)}]"
+                f"[{', '.join(categorias)}] WIN/WDO {ev.get('score_win_wdo', 0)}"
             )
     if not itens:
         return "Sem noticias ou eventos de mercado com aderencia a WIN/WDO no momento."

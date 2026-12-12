@@ -12,10 +12,11 @@ import logging
 import os
 import re
 import asyncio
+import requests
 import tempfile
 import io
 import textwrap
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -237,28 +238,71 @@ COR_ALTA_EMERALDA = "#10B981"  # verde esmeralda para alta ao vivo
 COR_BAIXA_CORAL = "#EF4444"    # vermelho coral para baixa ao vivo
 
 
-@st.cache_data(ttl=8)
+try:
+    _intervalo_ao_vivo = st.session_state.get("intervalo_ao_vivo", 10)
+except Exception:
+    # Fora de um script Streamlit (ex. testes/import direto): default seguro.
+    _intervalo_ao_vivo = 10
+_ttl_ao_vivo = min(max(1, _intervalo_ao_vivo - 1), 10)
+
+
+@st.cache_data(ttl=_ttl_ao_vivo)
 def buscar_cotacao_b3_ao_vivo():
-    """Busca cotações ao vivo via yfinance (ttl=8s): ^BVSP (IBOV/WIN), EWZ, BRL=X (USD/BRL/WDO),
-    DXY e BTC-USD (USD). TTL curto para nao saturar o yfinance nem travar o navegador."""
-    def _buscar(ticker):
+    """Busca cotações ao vivo com TTL alinhado ao intervalo de atualizacao (ttl <= intervalo)
+    para que o intervalo de 5s realmente busque dado fresco, sem saturar o yfinance."""
+    agora_brt = lambda: datetime.now(BR_TZ).strftime("%H:%M:%S") + " BRT"
+
+    def _buscar_yfinance(ticker):
         try:
             info = yf.Ticker(ticker).info
+            preco = info.get("regularMarketPrice")
+            variacao = info.get("regularMarketChangePercent")
+            if preco is None:
+                return None
             return {
-                "ultimo_preco": info.get("regularMarketPrice"),
-                "variacao_percentual": info.get("regularMarketChangePercent"),
-                "horario": datetime.now(BR_TZ).strftime("%H:%M:%S"),
+                "ultimo_preco": round(float(preco), 2),
+                "variacao_percentual": round(float(variacao), 2) if variacao is not None else None,
+                "horario": agora_brt(),
             }
         except Exception:
-            return {"ultimo_preco": None, "variacao_percentual": None, "horario": None}
+            return None
 
-    return {
-        "ibov": _buscar("^BVSP"),
-        "ewz": _buscar("EWZ"),
-        "usdbrl": _buscar("BRL=X"),
-        "dxy": _buscar("DX-Y.NYB"),
-        "btc": _buscar("BTC-USD"),
-    }
+    def _buscar_btc_fallback():
+        """Cascata de endpoints publicos para BTC-USD quando o yfinance falha (timeout=4s, isolado)."""
+        endpoints = [
+            ("https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT",
+             lambda d: float(d["lastPrice"])),
+            ("https://api.coinbase.com/v2/prices/BTC-USD/spot",
+             lambda d: float(d["data"]["amount"])),
+        ]
+        for url, extrair in endpoints:
+            if not _url_seguro(url):
+                continue
+            try:
+                resp = requests.get(url, timeout=4)
+                resp.raise_for_status()
+                preco = extrair(resp.json())
+                return {
+                    "ultimo_preco": round(float(preco), 2),
+                    "variacao_percentual": None,
+                    "horario": agora_brt(),
+                }
+            except Exception:
+                continue
+        return None
+
+    resultados = {}
+    for ticker, chave in (("^BVSP", "ibov"), ("EWZ", "ewz"), ("BRL=X", "usdbrl"),
+                          ("DX-Y.NYB", "dxy"), ("BTC-USD", "btc")):
+        dado = _buscar_yfinance(ticker)
+        if dado is None and chave == "btc":
+            dado = _buscar_btc_fallback()
+        resultados[chave] = dado or {
+            "ultimo_preco": None,
+            "variacao_percentual": None,
+            "horario": agora_brt(),
+        }
+    return resultados
 
 
 def status_pregao():
@@ -270,12 +314,44 @@ def status_pregao():
     return ("Pregão Aberto" if eh_aberto else "Pré-Abertura / Fechado", eh_aberto)
 
 
-# Datas fixas de feriado da B3 (aproximado: nao cobre feriados moveis, ex. Carnaval/Sexta-feira Santa).
+# Datas fixas de feriado da B3 (lista fixa; os moveis sao calculados dinamicamente abaixo).
 FERIADOS_B3_DATAS_FIXAS = {(1, 1), (21, 4), (7, 9), (12, 10), (2, 11), (15, 11), (25, 12)}
 
 
+def _domingo_de_pascoa(ano):
+    """Domingo de Pascoa pelo algoritmo de Meeus/Butcher (calendario gregoriano)."""
+    a = ano % 19
+    b = ano // 100
+    c = ano % 100
+    d = b // 4
+    e = b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i = c // 4
+    k = c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    mes = (h + l - 7 * m + 114) // 31
+    dia = ((h + l - 7 * m + 114) % 31) + 1
+    return date(ano, mes, dia)
+
+
+def _feriados_moveis_b3(agora):
+    """Feriados moveis da B3 para o ano da data, em horario de Brasilia."""
+    pascoa = _domingo_de_pascoa(agora.year)
+    return {
+        pascoa - timedelta(days=48),  # segunda-feira de Carnaval
+        pascoa - timedelta(days=47),  # terca-feira de Carnaval
+        pascoa - timedelta(days=2),   # sexta-feira Santa
+        pascoa + timedelta(days=60),  # Corpus Christi
+    }
+
+
 def _eh_feriado_b3(agora):
-    return (agora.day, agora.month) in FERIADOS_B3_DATAS_FIXAS
+    if (agora.day, agora.month) in FERIADOS_B3_DATAS_FIXAS:
+        return True
+    return agora.date() in _feriados_moveis_b3(agora)
 
 
 _STATUS_COR = [
@@ -946,13 +1022,19 @@ st.title("Morning Call B3 — Pré-Abertura")
 st.caption(f"Pano: {hora}  •  Modelo de IA: {modelo}")
 
 if pagina == "Visão Geral":
-    st.selectbox(
+    intervalo_opcoes = [5, 10, 30, 60]
+    intervalo = st.session_state.get("intervalo_ao_vivo", intervalo_opcoes[1])
+    intervalo = st.selectbox(
         "Atualizar ao vivo a cada (segundos)",
-        [5, 10, 30, 60],
-        index=1,
+        intervalo_opcoes,
+        index=intervalo_opcoes.index(intervalo),
         key="intervalo_ao_vivo",
         help="Intervalo menor consome mais requisicoes ao yfinance; acima de 10s reduz rate limit.",
     )
+    # Garante que a troca do seletor reassine o fragmento com o novo run_every.
+    if st.session_state.get("_intervalo_aplicado") != intervalo:
+        st.session_state["_intervalo_aplicado"] = intervalo
+        st.rerun()
     render_barra_ao_vivo()
     destaques = [
         ("S&P 500 Futuro", "S&P 500"),
@@ -1067,11 +1149,13 @@ elif pagina == "Agente Rastreador Econômico":
             link = n["link"]
             fonte = html.escape(n["fonte"])
             categorias = n.get("categorias") or []
+            score = int(n.get("score_win_wdo") or 0)
             rotulo_cats = f"  [{', '.join(categorias)}]" if categorias else ""
+            rotulo_score = f"  ⚡ WIN/WDO {score}" if score else ""
             if link and link.startswith(("http://", "https://")):
-                st.markdown(f"- [{titulo}]({link})  _{fonte}_{rotulo_cats}")
+                st.markdown(f"- [{titulo}]({link})  _{fonte}_{rotulo_cats}{rotulo_score}")
             else:
-                st.markdown(f"- {titulo}  _{fonte}_{rotulo_cats}")
+                st.markdown(f"- {titulo}  _{fonte}_{rotulo_cats}{rotulo_score}")
     else:
         st.info("Nenhuma notícia capturada no momento.")
 
