@@ -491,6 +491,8 @@ def fig_ranking(dados):
 
     cores = [COR_ALTA if (r["variacao"] or 0) > 0 else COR_BAIXA for r in rows]
     valores = [r["variacao"] or 0 for r in rows]
+    min_val = min(valores)
+    max_val = max(valores)
     fig = go.Figure(
         go.Bar(
             x=valores,
@@ -498,8 +500,8 @@ def fig_ranking(dados):
             orientation="h",
             marker_color=cores,
             text=[f"{v:+.2f}%" for v in valores],
-            textposition="auto",
-            textfont=dict(color="white", size=13),
+            textposition="outside",
+            textfont=dict(color="#f8fafc", size=14),
             hovertemplate="%{y}: %{x:+.2f}%<extra></extra>",
         )
     )
@@ -511,7 +513,14 @@ def fig_ranking(dados):
         margin=dict(l=10, r=10, t=28, b=40),
         height=420,
         showlegend=False,
-        xaxis=dict(title="Variação do dia (%)", gridcolor="#2c2c2a", zerolinecolor="#64748b"),
+        uniformtext_minsize=13,
+        uniformtext_mode="show",
+        xaxis=dict(
+            title="Variação do dia (%)",
+            gridcolor="#2c2c2a",
+            zerolinecolor="#64748b",
+            range=[min_val * 1.25, max_val * 1.35],
+        ),
         yaxis=dict(autorange="reversed", gridcolor="#2c2c2a"),
         title=dict(text="Ranking de variação dos ativos (maior → menor)", x=0.02),
     )

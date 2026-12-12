@@ -421,7 +421,7 @@ def formatar_variacao(var):
     return f"[yellow]{var:.2f}% (lateral)[/yellow]"
 
 def executar():
-    agora_dt = datetime.now()
+    agora_dt = datetime.now(ZoneInfo("America/Sao_Paulo"))
     agora_str = agora_dt.strftime("%d/%m/%Y %H:%M:%S")
     
     console.print(f"\n[bold cyan]COLETANDO DADOS GLOBAIS PRE-B3[/bold cyan] [dim]({agora_str})[/dim]\n")
