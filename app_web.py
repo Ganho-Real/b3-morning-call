@@ -16,6 +16,7 @@ import requests
 import tempfile
 import io
 import textwrap
+import math
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -251,11 +252,66 @@ except Exception:
 _ttl_ao_vivo = min(max(1, _intervalo_ao_vivo - 1), 10)
 
 
+def _fmt_valor(valor, formato=",.2f", prefixo="", sufixo="", fallback="N/D"):
+    """Formata numero de forma segura contra None/NaN, nunca lança TypeError."""
+    if valor is None:
+        return fallback
+    try:
+        if isinstance(valor, float) and math.isnan(valor):
+            return fallback
+    except TypeError:
+        return fallback
+    return f"{prefixo}{format(float(valor), formato)}{sufixo}"
+
+
+def _buscar_yahoo_chart(ticker):
+    """Fallback leve via Yahoo chart endpoint quando yfinance retorna 401 (Invalid Crumb)."""
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval=1d&range=2d"
+    if not _url_seguro(url):
+        return None
+    try:
+        resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=5)
+        resp.raise_for_status()
+        meta = resp.json()["chart"]["result"][0]["meta"]
+        preco = meta.get("regularMarketPrice")
+        fechamento_ant = meta.get("chartPreviousClose")
+        if preco is None or fechamento_ant is None:
+            return None
+        variacao = ((float(preco) - float(fechamento_ant)) / float(fechamento_ant)) * 100
+        return {
+            "ultimo_preco": round(float(preco), 2),
+            "variacao_percentual": round(float(variacao), 2),
+            "horario": datetime.now(BR_TZ).strftime("%H:%M:%S") + " BRT",
+        }
+    except Exception:
+        return None
+
+
+def _buscar_brl_awesomeapi():
+    """Fallback para BRL=X via AwesomeAPI quando yfinance falha."""
+    url = "https://economia.awesomeapi.com.br/json/last/USD-BRL"
+    if not _url_seguro(url):
+        return None
+    try:
+        resp = requests.get(url, timeout=4)
+        resp.raise_for_status()
+        preco = float(resp.json()["USDBRL"]["bid"])
+        return {
+            "ultimo_preco": round(preco, 4),
+            "variacao_percentual": None,
+            "horario": datetime.now(BR_TZ).strftime("%H:%M:%S") + " BRT",
+        }
+    except Exception:
+        return None
+
+
 @st.cache_data(ttl=_ttl_ao_vivo)
 def buscar_cotacao_b3_ao_vivo():
     """Busca cotações ao vivo com TTL alinhado ao intervalo de atualizacao (ttl <= intervalo)
-    para que o intervalo de 5s realmente busque dado fresco, sem saturar o yfinance."""
+    para que o intervalo de 5s realmente busque dado fresco, sem saturar o yfinance.
+    Inclui fallbacks contra HTTP 401 (Invalid Crumb) do Yahoo e para BRL=X."""
     agora_brt = lambda: datetime.now(BR_TZ).strftime("%H:%M:%S") + " BRT"
+    vazio = lambda: {"ultimo_preco": None, "variacao_percentual": None, "horario": agora_brt()}
 
     def _buscar_yfinance(ticker):
         try:
@@ -300,13 +356,13 @@ def buscar_cotacao_b3_ao_vivo():
     for ticker, chave in (("^BVSP", "ibov"), ("EWZ", "ewz"), ("BRL=X", "usdbrl"),
                           ("DX-Y.NYB", "dxy"), ("BTC-USD", "btc")):
         dado = _buscar_yfinance(ticker)
+        if dado is None:
+            dado = _buscar_yahoo_chart(ticker)
         if dado is None and chave == "btc":
             dado = _buscar_btc_fallback()
-        resultados[chave] = dado or {
-            "ultimo_preco": None,
-            "variacao_percentual": None,
-            "horario": agora_brt(),
-        }
+        if dado is None and chave == "usdbrl":
+            dado = _buscar_brl_awesomeapi()
+        resultados[chave] = dado or vazio()
     return resultados
 
 
@@ -499,10 +555,13 @@ def render_status_mercados(dados):
 
 @st.fragment(run_every=st.session_state.get("intervalo_ao_vivo", 10))
 def render_barra_ao_vivo():
-    """Renderiza os cartoes de destaque ao vivo no topo da Visao Geral (intervalo selecionado na UI)."""
+    """Renderiza os cartoes de destaque ao vivo no topo da Visao Geral (intervalo selecionado na UI).
+
+    Toda formatacao numerica passa por _fmt_valor, que nunca lança TypeError mesmo quando
+    yfinance retorna None (ex. HTTP 401 Invalid Crumb no servidor Linux da nuvem).
+    """
     cotacoes = buscar_cotacao_b3_ao_vivo()
     texto_status, eh_aberto = status_pregao()
-    agora = datetime.now(BR_TZ)
 
     ibov = cotacoes["ibov"]
     ewz = cotacoes["ewz"]
@@ -516,11 +575,12 @@ def render_barra_ao_vivo():
     cor_ibov = COR_ALTA_EMERALDA if var_ibov and ibov["variacao_percentual"] > 0 else (
         COR_BAIXA_CORAL if var_ibov else "#94a3b8"
     )
-    delta_ibov = (
-        f"{ibov['variacao_percentual']:+.2f}%" if var_ibov else "N/D"
-    )
+    delta_ibov = _fmt_valor(ibov["variacao_percentual"], "+.2f", "", "%") if var_ibov else "N/D"
     exibir_ewz = not eh_aberto and ewz["variacao_percentual"] is not None
-    ref_ewz = f"• EWZ ao vivo: {ewz['variacao_percentual']:+.2f}%" if exibir_ewz else ""
+    ref_ewz = (
+        f"• EWZ ao vivo: {_fmt_valor(ewz['variacao_percentual'], '+.2f', '', '%')}"
+        if exibir_ewz else ""
+    )
     ref_ewz_html = f'<p class="ao-vivo-ref" style="font-size: 16px;">{ref_ewz}</p>' if ref_ewz else ""
 
     col1, col2, col3 = st.columns(3)
@@ -529,7 +589,7 @@ def render_barra_ao_vivo():
             textwrap.dedent(f"""
             <div class="ao-vivo-card">
                 <p class="ao-vivo-titulo">ÍNDICE B3 — IBOV / WIN</p>
-                <p class="ao-vivo-valor" style="font-size: 46px; font-weight: 800; line-height: 1.15; margin: 6px 0;">{preco_ibov:,.2f} pts</p>
+                <p class="ao-vivo-valor" style="font-size: 46px; font-weight: 800; line-height: 1.15; margin: 6px 0;">{_fmt_valor(preco_ibov, ',.2f', '', ' pts')}</p>
                 <p class="ao-vivo-delta" style="color:{cor_ibov}; font-size: 24px; font-weight: 700; margin-bottom: 6px;">{delta_ibov}</p>
                 <p class="ao-vivo-status" style="font-size: 16px;">{texto_status}</p>
                 {ref_ewz_html}
@@ -539,16 +599,19 @@ def render_barra_ao_vivo():
             unsafe_allow_html=True,
         )
 
-    # --- Cartão direito: DÓLAR (USDBRL / WDO) ---
+    # --- Cartão direito: DÓLAR COMERCIAL (USDBRL / WDO) ---
     preco_usd = usdbrl["ultimo_preco"]
     var_usd = usdbrl["ultimo_preco"] is not None and usdbrl["variacao_percentual"] is not None
     cor_usd = COR_ALTA_EMERALDA if var_usd and usdbrl["variacao_percentual"] > 0 else (
         COR_BAIXA_CORAL if var_usd else "#94a3b8"
     )
-    delta_usd = f"{usdbrl['variacao_percentual']:+.2f}%" if var_usd else "N/D"
-    pts_usd = f"{preco_usd * 1000:,.0f}".replace(",", ".") if preco_usd else "N/D"
+    delta_usd = _fmt_valor(usdbrl["variacao_percentual"], "+.2f", "", "%") if var_usd else "N/D"
+    pts_usd = _fmt_valor(preco_usd * 1000, ",.0f") if preco_usd else "N/D"
+    pts_usd = pts_usd.replace(",", ".") if preco_usd else "N/D"
     var_dxy = dxy["variacao_percentual"] is not None
-    ref_dxy = f"• DXY: {dxy['variacao_percentual']:+.2f}%" if var_dxy else ""
+    ref_dxy = (
+        f"• DXY: {_fmt_valor(dxy['variacao_percentual'], '+.2f', '', '%')}" if var_dxy else ""
+    )
     ref_dxy_html = f'<p class="ao-vivo-ref" style="font-size: 16px;">{ref_dxy}</p>' if ref_dxy else ""
 
     with col2:
@@ -556,7 +619,7 @@ def render_barra_ao_vivo():
             f"""
             <div class="ao-vivo-card">
                 <p class="ao-vivo-titulo">DÓLAR COMERCIAL — USDBRL / WDO</p>
-                <p class="ao-vivo-valor" style="font-size: 46px; font-weight: 800; line-height: 1.15; margin: 6px 0;">R$ {preco_usd:,.4f}</p>
+                <p class="ao-vivo-valor" style="font-size: 46px; font-weight: 800; line-height: 1.15; margin: 6px 0;">R$ {_fmt_valor(preco_usd, ',.4f', '', '')}</p>
                 <p class="ao-vivo-delta" style="color:{cor_usd}; font-size: 24px; font-weight: 700; margin-bottom: 6px;">{delta_usd}</p>
                 <p class="ao-vivo-status" style="font-size: 16px;">{pts_usd} pts</p>
                 {ref_dxy_html}
@@ -572,14 +635,14 @@ def render_barra_ao_vivo():
     cor_btc = COR_ALTA_EMERALDA if var_btc and btc["variacao_percentual"] > 0 else (
         COR_BAIXA_CORAL if var_btc else "#94a3b8"
     )
-    delta_btc = f"{btc['variacao_percentual']:+.2f}%" if var_btc else "N/D"
+    delta_btc = _fmt_valor(btc["variacao_percentual"], "+.2f", "", "%") if var_btc else "N/D"
 
     with col3:
         st.markdown(
             textwrap.dedent(f"""
             <div class="ao-vivo-card">
                 <p class="ao-vivo-titulo">BITCOIN — BTC-USD (CRIPTO 24/7)</p>
-                <p class="ao-vivo-valor" style="font-size: 46px; font-weight: 800; line-height: 1.15; margin: 6px 0;">$ {preco_btc:,.2f}</p>
+                <p class="ao-vivo-valor" style="font-size: 46px; font-weight: 800; line-height: 1.15; margin: 6px 0;">$ {_fmt_valor(preco_btc, ',.2f', '', '')}</p>
                 <p class="ao-vivo-delta" style="color:{cor_btc}; font-size: 24px; font-weight: 700; margin-bottom: 6px;">{delta_btc}</p>
                 <p class="ao-vivo-status" style="font-size: 16px;">ONLINE 24/7</p>
                 <p class="ao-vivo-ref">Risco global para WIN/WDO</p>

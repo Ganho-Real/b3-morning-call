@@ -1,6 +1,6 @@
 requests
 feedparser
-yfinance
+yfinance>=0.2.54
 rich
 beautifulsoup4
 google-genai

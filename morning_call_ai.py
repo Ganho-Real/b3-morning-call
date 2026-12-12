@@ -248,6 +248,23 @@ def carregar_config():
         return {}
 
 
+def _buscar_yahoo_chart(ticker_symbol):
+    """Fallback leve via Yahoo chart endpoint quando yfinance retorna 401 (Invalid Crumb)."""
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker_symbol}?interval=1d&range=2d"
+    try:
+        resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=5)
+        resp.raise_for_status()
+        meta = resp.json()["chart"]["result"][0]["meta"]
+        preco = meta.get("regularMarketPrice")
+        fechamento_ant = meta.get("chartPreviousClose")
+        if preco is None or fechamento_ant is None:
+            return None, None
+        variacao_pct = ((float(preco) - float(fechamento_ant)) / float(fechamento_ant)) * 100
+        return round(float(preco), 2), round(float(variacao_pct), 2)
+    except Exception:
+        return None, None
+
+
 def buscar_dados(ticker_symbol):
     """Busca último preço e variação percentual."""
     try:
@@ -262,12 +279,12 @@ def buscar_dados(ticker_symbol):
                 preco_atual = hist['Close'].iloc[-1]
                 fechamento_ant = hist['Close'].iloc[-2]
             else:
-                return None, None
+                raise ValueError("sem dados no yfinance")
 
         variacao_pct = ((preco_atual - fechamento_ant) / fechamento_ant) * 100
         return round(float(preco_atual), 2), round(float(variacao_pct), 2)
     except Exception:
-        return None, None
+        return _buscar_yahoo_chart(ticker_symbol)
 
 def buscar_manchetes(limite=6):
     """Puxa manchetes financeiras gratuitas via RSS para contexto."""
