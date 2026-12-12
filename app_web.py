@@ -487,14 +487,14 @@ def mapa_interativo_html(dados):
         projection_type="natural earth",
     )
     fig.update_layout(
+        autosize=True,
         template="plotly_dark",
         paper_bgcolor="#0b0f19",
         plot_bgcolor="#0b0f19",
         font=dict(color="#f0efec", size=12),
-        margin=dict(l=0, r=0, t=28, b=0),
+        margin=dict(l=0, r=0, t=10, b=0),
         height=560,
         showlegend=False,
-        title=dict(text="Mapa-múndi — ativos monitorados", x=0.02),
     )
 
     plotly_html = fig.to_html(
@@ -526,10 +526,11 @@ def mapa_interativo_html(dados):
         "<!DOCTYPE html><html><head><meta charset='utf-8'>"
         "<style>"
         "*{box-sizing:border-box;margin:0;padding:0}"
-        "body{margin:0;background:#0b0f19;color:#f0efec;font-family:system-ui,sans-serif;height:100%;overflow:hidden}"
-        ".container{display:flex;height:100%}"
-        "#mapa-container{flex:3;height:100%;background:#0b0f19}"
-        ".lista{flex:1;height:100%;overflow-y:auto;border-left:1px solid #1e293b;padding:12px;background:#0b0f19}"
+        "body{margin:0;background:#0b0f19;color:#f0efec;font-family:system-ui,sans-serif;height:100%;overflow:hidden;display:flex;flex-direction:column}"
+        ".cabecalho{flex:0 0 auto;padding:10px 12px;font-size:13px;font-weight:700;color:#94a3b8}"
+        ".container{display:flex;gap:16px;align-items:stretch;width:100%;height:560px}"
+        "#mapa-container{flex:2.2;min-width:0;height:100%;background:#0b0f19}"
+        ".lista{flex:1;overflow-y:auto;border-left:1px solid #1e293b;padding:12px;background:#0b0f19}"
         ".linha{display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-radius:6px;cursor:pointer;margin-bottom:6px;border:1px solid transparent}"
         ".linha:hover{background:#131a2a;border-color:#334155}"
         ".linha.ativo{background:#131a2a;border-color:#F59E0B}"
@@ -543,12 +544,11 @@ def mapa_interativo_html(dados):
         "padding:8px 10px;border-radius:7px;font-size:12px;color:#f0efec;display:none;z-index:20;"
         "box-shadow:0 4px 12px rgba(0,0,0,0.45);max-width:220px;white-space:nowrap}"
         "#tooltip b{color:#f0efec}"
-        ".titulo-mapa{position:absolute;top:10px;left:12px;font-size:13px;font-weight:700;color:#94a3b8;z-index:20}"
         "</style></head><body>"
-        "<div class='titulo-mapa'>Mapa-múndi — ativos monitorados</div>"
+        "<div class='cabecalho'>Mapa-Múndi — Mercados Globais Monitorados</div>"
         "<div id='tooltip'></div>"
         "<div class='container'>"
-        "<div id='mapa-container' style='flex:3;height:100%;'>__PLOTLY_HTML__</div>"
+        "<div id='mapa-container'>__PLOTLY_HTML__</div>"
         "<div class='lista' id='lista'>__LISTA_HTML__</div>"
         "</div>"
         "<script>"
