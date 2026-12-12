@@ -34,6 +34,8 @@ from morning_call_ai import (
     CONFIG_PATH,
     carregar_config,
     obter_modelo_ollama,
+    consultar_gemini,
+    consultar_ollama,
 )
 from ag_cal_eco import (
     carregar_fontes_noticias,

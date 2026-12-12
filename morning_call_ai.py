@@ -210,23 +210,40 @@ def obter_modelo_ollama():
 
 
 def carregar_config():
-    """Lê o config.json completo e retorna um dicionario.
-    No Streamlit Cloud (sem config.json local), lê as chaves de st.secrets."""
+    """Lê a configuração priorizando st.secrets e variáveis de ambiente.
+    No Streamlit Cloud (sem config.json local), lê as chaves de st.secrets
+    e força o provedor Gemini, nunca tentando Ollama na nuvem."""
+    # 1. st.secrets primeiro (Streamlit Cloud)
+    if _HAS_STREAMLIT:
+        try:
+            api_key = None
+            for chave in ("gemini_api_key", "GEMINI_API_KEY"):
+                if chave in st.secrets:
+                    api_key = st.secrets[chave]
+                    break
+            if api_key:
+                return {
+                    "gemini_api_key": api_key,
+                    "provedor_ia": "gemini",
+                    "modelo_gemini": "gemini-3.5-flash-lite",
+                }
+        except Exception:
+            pass
+
+    # 2. variáveis de ambiente
+    api_key_env = os.environ.get("GEMINI_API_KEY") or os.environ.get("gemini_api_key")
+    if api_key_env:
+        return {
+            "gemini_api_key": api_key_env,
+            "provedor_ia": "gemini",
+            "modelo_gemini": "gemini-3.5-flash-lite",
+        }
+
+    # 3. fallback para config.json local
     try:
         return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     except Exception:
-        pass
-    if _HAS_STREAMLIT:
-        try:
-            secrets_cfg = {}
-            for chave in ("gemini_api_key", "provedor_ia", "modelo_gemini"):
-                if chave in st.secrets:
-                    secrets_cfg[chave] = st.secrets[chave]
-            if secrets_cfg:
-                return secrets_cfg
-        except Exception:
-            pass
-    return {}
+        return {}
 
 
 def buscar_dados(ticker_symbol):
