@@ -43,13 +43,18 @@ from morning_call_ai import (
     consultar_ollama,
     DIAS_SEMANA,
 )
-from ag_cal_eco import (
-    carregar_fontes_noticias,
-    salvar_fontes_noticias,
-    rastrear_noticias_mercado,
-    _url_seguro,
-    _normalizar,
-)
+try:
+    from ag_cal_eco import (
+        carregar_fontes_noticias,
+        salvar_fontes_noticias,
+        rastrear_noticias_mercado,
+        _url_seguro,
+        _normalizar,
+    )
+except ImportError as exc:
+    st.error("Erro ao importar modulos do agendador economico (ag_cal_eco).")
+    st.exception(exc)
+    st.stop()
 
 st.set_page_config(page_title="Morning Call B3", layout="wide", initial_sidebar_state="expanded")
 
