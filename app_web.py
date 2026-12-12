@@ -47,6 +47,7 @@ from ag_cal_eco import (
     salvar_fontes_noticias,
     rastrear_noticias_mercado,
     _url_seguro,
+    _normalizar,
 )
 
 st.set_page_config(page_title="Morning Call B3", layout="wide", initial_sidebar_state="expanded")
@@ -236,9 +237,10 @@ COR_ALTA_EMERALDA = "#10B981"  # verde esmeralda para alta ao vivo
 COR_BAIXA_CORAL = "#EF4444"    # vermelho coral para baixa ao vivo
 
 
-@st.cache_data(ttl=15)
+@st.cache_data(ttl=8)
 def buscar_cotacao_b3_ao_vivo():
-    """Busca cotações ao vivo via yfinance (ttl=15s): ^BVSP (IBOV/WIN), EWZ, BRL=X (USD/BRL/WDO) e DXY."""
+    """Busca cotações ao vivo via yfinance (ttl=8s): ^BVSP (IBOV/WIN), EWZ, BRL=X (USD/BRL/WDO),
+    DXY e BTC-USD (USD). TTL curto para nao saturar o yfinance nem travar o navegador."""
     def _buscar(ticker):
         try:
             info = yf.Ticker(ticker).info
@@ -255,6 +257,7 @@ def buscar_cotacao_b3_ao_vivo():
         "ewz": _buscar("EWZ"),
         "usdbrl": _buscar("BRL=X"),
         "dxy": _buscar("DX-Y.NYB"),
+        "btc": _buscar("BTC-USD"),
     }
 
 
@@ -267,16 +270,164 @@ def status_pregao():
     return ("Pregão Aberto" if eh_aberto else "Pré-Abertura / Fechado", eh_aberto)
 
 
-@st.fragment(run_every=30)
+# Datas fixas de feriado da B3 (aproximado: nao cobre feriados moveis, ex. Carnaval/Sexta-feira Santa).
+FERIADOS_B3_DATAS_FIXAS = {(1, 1), (21, 4), (7, 9), (12, 10), (2, 11), (15, 11), (25, 12)}
+
+
+def _eh_feriado_b3(agora):
+    return (agora.day, agora.month) in FERIADOS_B3_DATAS_FIXAS
+
+
+_STATUS_COR = [
+    ("ONLINE 24/7", "#10B981"),
+    ("ONLINE (PREGAO)", "#10B981"),
+    ("ONLINE (EUA)", "#10B981"),
+    ("ONLINE (ASIA)", "#10B981"),
+    ("ONLINE (EUROPA)", "#10B981"),
+    ("PRE-ABERTURA", "#3B82F6"),
+    ("PRE-MERCADO EUA", "#3B82F6"),
+    ("AFTER-MARKET", "#3B82F6"),
+    ("AFTER-MARKET EUA", "#3B82F6"),
+    ("FORA DO HORARIO", "#F59E0B"),
+    ("FECHADO / FIM DE SEMANA", "#94A3B8"),
+    ("FECHADO", "#EF4444"),
+]
+
+
+def cor_status(label):
+    for prefixo, cor in _STATUS_COR:
+        if label.startswith(prefixo):
+            return cor
+    return "#94A3B8"
+
+
+def badge_html(label):
+    return (
+        f'<span class="badge-status" style="background:{cor_status(label)};color:#ffffff;'
+        f"border-radius:6px;padding:1px 8px;font-size:11px;font-weight:700"
+        f'">{html.escape(label)}</span>'
+    )
+
+
+def classificar_sessao_ativo(categoria, nome, agora=None):
+    """Classifica a sessao de mercado do ativo no horario de Brasilia (ZoneInfo America/Sao_Paulo).
+
+    Retorna (label, esta_online). Janelas de EUA/Asia/Europa sao aproximadas em horario de Brasilia.
+    """
+    agora = agora or datetime.now(BR_TZ)
+    nome_n = _normalizar(nome or "")
+    cat_n = _normalizar(categoria or "")
+    eh_cripto = ("btc" in nome_n or "bitcoin" in nome_n or cat_n == "cripto & liquidez")
+    if eh_cripto:
+        return "ONLINE 24/7", True
+    if agora.weekday() >= 5:
+        return "FECHADO / FIM DE SEMANA", False
+    if "brasil" in cat_n or "adrs" in cat_n:
+        if _eh_feriado_b3(agora):
+            return "FECHADO (FERIADO)", False
+        pre = agora.replace(hour=9, minute=45)
+        abertura = agora.replace(hour=10, minute=0)
+        fechamento = agora.replace(hour=17, minute=30)
+        after = agora.replace(hour=18, minute=0)
+        if pre <= agora < abertura:
+            return "PRE-ABERTURA", True
+        if abertura <= agora < fechamento:
+            return "ONLINE (PREGAO)", True
+        if fechamento <= agora <= after:
+            return "AFTER-MARKET", True
+        return "FORA DO HORARIO", False
+    if "asia" in cat_n:
+        if agora.hour >= 21 or agora.hour < 6:
+            return "ONLINE (ASIA)", True
+        return "FORA DO HORARIO", False
+    if "europa" in cat_n:
+        manha = agora.replace(hour=4, minute=0)
+        tarde = agora.replace(hour=12, minute=0)
+        if manha <= agora <= tarde:
+            return "ONLINE (EUROPA)", True
+        return "FORA DO HORARIO", False
+    # EUA (futuros, acoes, commodities e moedas globais) - janela aproximada em Brasilia.
+    pre = agora.replace(hour=8, minute=0)
+    abertura = agora.replace(hour=10, minute=30)
+    fechamento = agora.replace(hour=17, minute=0)
+    after = agora.replace(hour=20, minute=0)
+    if pre <= agora < abertura:
+        return "PRE-MERCADO EUA", True
+    if abertura <= agora < fechamento:
+        return "ONLINE (EUA)", True
+    if fechamento <= agora <= after:
+        return "AFTER-MARKET EUA", True
+    return "FORA DO HORARIO", False
+
+
+def render_status_mercados(dados):
+    """Exibe o estado de sessao de cada mercado/ativo com badges (hora de Brasilia)."""
+    agora = datetime.now(BR_TZ)
+    grupos = {}
+    for cat, itens in (dados or {}).get("cotacoes", {}).items():
+        for nome, v in itens.items():
+            label, online = classificar_sessao_ativo(cat, nome, agora)
+            grupos.setdefault(cat, []).append((nome, label, online, v))
+
+    online_agora = sorted(
+        {nome for itens in grupos.values() for nome, label, online, _v in itens if online}
+    )
+    fora_agora = sorted(
+        {nome for itens in grupos.values() for nome, label, online, _v in itens if not online}
+    )
+
+    c1, c2 = st.columns(2)
+    with c1:
+        st.markdown("**Mercados ONLINE agora:** " + (", ".join(online_agora) or "ninghum"))
+    with c2:
+        st.markdown("**Fechado / fora do horário:** " + (", ".join(fora_agora) or "ninghum"))
+
+    linhas = []
+    for cat, itens in grupos.items():
+        badges = " ".join(
+            f"{html.escape(nome)} {badge_html(label)}" for nome, label, _online, _v in itens
+        )
+        precos = " | ".join(
+            f"{html.escape(nome)}: {v['ultimo_preco']:,.2f}"
+            if v["ultimo_preco"] is not None
+            else f"{html.escape(nome)}: N/D"
+            for nome, _label, _online, v in itens
+        )
+        linhas.append(
+            "<div class='linha-status'><strong>" + html.escape(cat) + "</strong>: " + badges
+            + "<br><span class='ref-status'>" + precos + "</span></div>"
+        )
+
+    st.markdown("#### Situacao de mercado ao vivo (hora de Brasilia)")
+    st.markdown(
+        "<style>"
+        ".linha-status{margin:6px 0;padding:6px 10px;border:1px solid rgba(255,255,255,0.08);"
+        "border-radius:8px;background:#0f172a}"
+        ".ref-status{font-size:12px;color:#94a3b8;margin-top:4px;display:block}"
+        ".badge-status{margin-left:6px}"
+        "</style>" + "".join(linhas),
+        unsafe_allow_html=True,
+    )
+    st.caption(
+        "Nota tecnica: sessoes de EUA/Asia/Europa seguem janelas aproximadas em horario de "
+        "Brasilia; feriados moveis (ex. Carnaval, Sexta-feira Santa) nao estao cobertos pela "
+        "lista fixa de feriados da B3. Cotacoes ao vivo via yfinance podem apresentar atraso "
+        "(feed com delay) em certos ativos e nao devem ser usadas para execucao de ordens."
+    )
+
+
+@st.fragment(run_every=st.session_state.get("intervalo_ao_vivo", 10))
 def render_barra_ao_vivo():
-    """Renderiza os dois cartões de destaque ao vivo no topo da Visão Geral, atualizados a cada 30s."""
+    """Renderiza os cartoes de destaque ao vivo no topo da Visao Geral (intervalo selecionado na UI)."""
     cotacoes = buscar_cotacao_b3_ao_vivo()
     texto_status, eh_aberto = status_pregao()
+    agora = datetime.now(BR_TZ)
 
     ibov = cotacoes["ibov"]
     ewz = cotacoes["ewz"]
     usdbrl = cotacoes["usdbrl"]
     dxy = cotacoes["dxy"]
+    btc = cotacoes["btc"]
 
     # --- Cartão esquerdo: ÍNDICE B3 (IBOV / WIN) ---
     preco_ibov = ibov["ultimo_preco"]
@@ -291,7 +442,7 @@ def render_barra_ao_vivo():
     ref_ewz = f"• EWZ ao vivo: {ewz['variacao_percentual']:+.2f}%" if exibir_ewz else ""
     ref_ewz_html = f'<p class="ao-vivo-ref" style="font-size: 16px;">{ref_ewz}</p>' if ref_ewz else ""
 
-    col1, col2 = st.columns(2)
+    col1, col2, col3 = st.columns(3)
     with col1:
         st.markdown(
             textwrap.dedent(f"""
@@ -331,6 +482,29 @@ def render_barra_ao_vivo():
                 <p class="ao-vivo-atualizado">Atualizado: {usdbrl['horario']}</p>
             </div>
             """,
+            unsafe_allow_html=True,
+        )
+
+    # --- Cartão direito: BITCOIN (BTC-USD), cripto 24/7 — termômetro de risco global (WIN/WDO) ---
+    preco_btc = btc["ultimo_preco"]
+    var_btc = btc["ultimo_preco"] is not None and btc["variacao_percentual"] is not None
+    cor_btc = COR_ALTA_EMERALDA if var_btc and btc["variacao_percentual"] > 0 else (
+        COR_BAIXA_CORAL if var_btc else "#94a3b8"
+    )
+    delta_btc = f"{btc['variacao_percentual']:+.2f}%" if var_btc else "N/D"
+
+    with col3:
+        st.markdown(
+            textwrap.dedent(f"""
+            <div class="ao-vivo-card">
+                <p class="ao-vivo-titulo">BITCOIN — BTC-USD (CRIPTO 24/7)</p>
+                <p class="ao-vivo-valor" style="font-size: 46px; font-weight: 800; line-height: 1.15; margin: 6px 0;">$ {preco_btc:,.2f}</p>
+                <p class="ao-vivo-delta" style="color:{cor_btc}; font-size: 24px; font-weight: 700; margin-bottom: 6px;">{delta_btc}</p>
+                <p class="ao-vivo-status" style="font-size: 16px;">ONLINE 24/7</p>
+                <p class="ao-vivo-ref">Risco global para WIN/WDO</p>
+                <p class="ao-vivo-atualizado">Atualizado: {btc['horario']}</p>
+            </div>
+            """),
             unsafe_allow_html=True,
         )
 
@@ -772,6 +946,13 @@ st.title("Morning Call B3 — Pré-Abertura")
 st.caption(f"Pano: {hora}  •  Modelo de IA: {modelo}")
 
 if pagina == "Visão Geral":
+    st.selectbox(
+        "Atualizar ao vivo a cada (segundos)",
+        [5, 10, 30, 60],
+        index=1,
+        key="intervalo_ao_vivo",
+        help="Intervalo menor consome mais requisicoes ao yfinance; acima de 10s reduz rate limit.",
+    )
     render_barra_ao_vivo()
     destaques = [
         ("S&P 500 Futuro", "S&P 500"),
@@ -792,6 +973,7 @@ if pagina == "Visão Geral":
                 st.metric(rotulo, "N/D")
     st.divider()
     st.components.v1.html(mapa_interativo_html(dados), height=640, scrolling=False)
+    render_status_mercados(dados)
 
 elif pagina == "Ranking":
     fig, rows = fig_ranking(dados)
@@ -839,6 +1021,7 @@ elif pagina == "Agente Rastreador Econômico":
                 "Projeção": e["forecast"],
                 "Anterior": e["previous"],
                 "Fonte": e.get("fonte", "-"),
+                "Categorias": ", ".join(e.get("categorias") or []),
             }
         )
     st.markdown("#### 📅 Calendário Econômico do Dia")
@@ -883,10 +1066,12 @@ elif pagina == "Agente Rastreador Econômico":
             titulo = html.escape(n["titulo"]).replace("[", "\\[").replace("]", "\\]")
             link = n["link"]
             fonte = html.escape(n["fonte"])
+            categorias = n.get("categorias") or []
+            rotulo_cats = f"  [{', '.join(categorias)}]" if categorias else ""
             if link and link.startswith(("http://", "https://")):
-                st.markdown(f"- [{titulo}]({link})  _{fonte}_")
+                st.markdown(f"- [{titulo}]({link})  _{fonte}_{rotulo_cats}")
             else:
-                st.markdown(f"- {titulo}  _{fonte}_")
+                st.markdown(f"- {titulo}  _{fonte}_{rotulo_cats}")
     else:
         st.info("Nenhuma notícia capturada no momento.")
 

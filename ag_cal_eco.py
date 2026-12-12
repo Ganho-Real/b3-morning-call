@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 from urllib.parse import urlparse
 import socket
 import ipaddress
+import unicodedata
 
 import feedparser
 import requests
@@ -119,6 +120,67 @@ _PRIVADOS = [
     ipaddress.ip_network("fe80::/10"),
     ipaddress.ip_network("fc00::/7"),
 ]
+
+
+def _normalizar(texto):
+    """Minusculo e sem acentos: 'arcabouco' casa com 'arcabouco', 'nao' com 'nao'."""
+    if not texto:
+        return ""
+    texto = unicodedata.normalize("NFD", str(texto))
+    return "".join(c for c in texto if unicodedata.category(c) != "Mn").lower()
+
+
+# Palavras-chave que impactam a B3 (WIN/WDO), organizadas por vetor de risco.
+# A comparacao e sempre normalizada (acentos removidos + caixa baixa).
+PALAVRAS_CHAVE_POR_CATEGORIA = {
+    "fiscal_congresso": [
+        "ajuste fiscal", "congresso", "desidratacao", "arcabouco", "pec", "teto",
+        "deficit", "divida", "fazenda", "senado", "camara", "tributos",
+    ],
+    "juros_inflacao": [
+        "copom", "selic", "cdi", "ipca", "focus", "curva de juros",
+        "di futuro", "fed", "payroll", "cpi", "pce",
+    ],
+    "fluxo_geopolitica": [
+        "risk-off", "risk-on", "fluxo estrangeiro", "s&p 500", "nasdaq",
+        "big techs", "ia", "geopolitica", "guerra", "sancoes", "tarifas",
+    ],
+    "commodities_b3": [
+        "brent", "wti", "petroleo", "minerio de ferro", "aco", "agro", "china",
+        "petrobras", "petr4", "vale", "vale3", "bancos", "itub4", "bbas3", "b3sa3",
+    ],
+}
+
+
+def categorias_palavras_chave(texto):
+    """Retorna (categorias, {categoria: [palavras casadas]}) que batem no texto normalizado."""
+    texto_n = _normalizar(texto)
+    categorias = []
+    palavras_por_categoria = {}
+    for categoria, palavras in PALAVRAS_CHAVE_POR_CATEGORIA.items():
+        casadas = [p for p in palavras if _normalizar(p) in texto_n]
+        if casadas:
+            categorias.append(categoria)
+            palavras_por_categoria[categoria] = casadas
+    return categorias, palavras_por_categoria
+
+
+def _marcar_evento(ev):
+    """Anexa categorias e palavras-chave casadas ao evento/noticia, sem apagar campos existentes."""
+    texto = " ".join(
+        filter(None, (ev.get("evento") or ev.get("titulo") or "", ev.get("resumo") or ""))
+    )
+    categorias, palavras = categorias_palavras_chave(texto)
+    ev["categorias"] = categorias
+    ev["palavras_chave"] = palavras
+    return ev
+
+
+def _buscar_feed(url):
+    """Busca e parseia um feed RSS com timeout curto; cada chamada e isolada pelo chamador."""
+    resp = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
+    resp.raise_for_status()
+    return feedparser.parse(resp.content)
 
 
 def _url_seguro(url):
@@ -229,7 +291,7 @@ def buscar_forex_factory():
         moeda = (item.get("country") or "").upper()
         if moeda not in MOEDAS:
             continue
-        eventos.append({
+        ev = {
             "horario": dt.strftime("%H:%M"),
             "moeda": moeda,
             "pais": MOEDAS[moeda],
@@ -239,7 +301,9 @@ def buscar_forex_factory():
             "forecast": item.get("forecast") or "-",
             "previous": item.get("previous") or "-",
             "fonte": fonte,
-        })
+        }
+        _marcar_evento(ev)
+        eventos.append(ev)
     return eventos, f"{fonte} ({len(eventos)})"
 
 
@@ -273,7 +337,7 @@ def buscar_tradingview():
             dt = _para_brt(item.get("date") or item.get("event_time") or "")
             if not dt or dt.date() != hoje_date:
                 continue
-            eventos.append({
+            ev = {
                 "horario": dt.strftime("%H:%M"),
                 "moeda": moeda,
                 "pais": MOEDAS[moeda],
@@ -283,7 +347,9 @@ def buscar_tradingview():
                 "forecast": item.get("forecast") or item.get("previsao") or "-",
                 "previous": item.get("previous") or item.get("anterior") or "-",
                 "fonte": fonte,
-            })
+            }
+            _marcar_evento(ev)
+            eventos.append(ev)
         except Exception:
             continue
     return eventos, f"{fonte} ({len(eventos)})"
@@ -294,9 +360,9 @@ def buscar_rss_brasil():
     fonte = "RSS Brasil"
     eventos = []
     hoje = _hoje_brt()
-    for url in FEEDS_RSS_BRASIL:
+    for url in [u for u in FEEDS_RSS_BRASIL if _url_seguro(u)]:
         try:
-            feed = feedparser.parse(url)
+            feed = _buscar_feed(url)
             for entry in feed.entries[:12]:
                 titulo = entry.get("title") or ""
                 texto = titulo.lower()
@@ -320,7 +386,7 @@ def buscar_rss_brasil():
                         dt = None
                 if not dt or dt.date() != hoje:
                     continue
-                eventos.append({
+                ev = {
                     "horario": dt.strftime("%H:%M"),
                     "moeda": "BRL",
                     "pais": MOEDAS["BRL"],
@@ -329,7 +395,10 @@ def buscar_rss_brasil():
                     "forecast": "-",
                     "previous": "-",
                     "fonte": f"{fonte}",
-                })
+                    "resumo": entry.get("summary") or "",
+                }
+                _marcar_evento(ev)
+                eventos.append(ev)
         except Exception:
             continue
     return eventos, f"{fonte} ({len(eventos)})"
@@ -355,20 +424,21 @@ def rastrear_noticias_mercado(fontes_extras=None):
     urls = [u for u in list(FEEDS_RSS_MERCADO) + (fontes_extras or []) if _url_seguro(u)]
     for url in urls:
         try:
-            feed = feedparser.parse(url)
+            feed = _buscar_feed(url)
             try:
                 nome_feed = feed.feed.get("title", "") or url
             except Exception:
                 nome_feed = url
             for entry in feed.entries[:8]:
-                noticias.append(
-                    {
-                        "titulo": entry.get("title", "") or "",
-                        "link": entry.get("link", "") or "",
-                        "fonte": nome_feed,
-                        "data": entry.get("published") or entry.get("updated") or "",
-                    }
-                )
+                noticia = {
+                    "titulo": entry.get("title", "") or "",
+                    "link": entry.get("link", "") or "",
+                    "fonte": nome_feed,
+                    "data": entry.get("published") or entry.get("updated") or "",
+                    "resumo": entry.get("summary") or "",
+                }
+                _marcar_evento(noticia)
+                noticias.append(noticia)
         except Exception:
             continue
     return noticias
@@ -543,5 +613,7 @@ def para_formato_legado(eventos):
             "moeda": ev["moeda"],
             "fonte": ev["fonte"],
             "importancia": ev["importancia"],
+            "categorias": ev.get("categorias", []),
+            "palavras_chave": ev.get("palavras_chave", {}),
         })
     return legado

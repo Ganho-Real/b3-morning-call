@@ -40,7 +40,7 @@ SYSTEM_PROMPT_ANALISTA = (
     "MINI DOLAR (WDO): VIES DE ALTA [ou BAIXA / LATERAL]\n"
     "========================================\n\n"
     "Em seguida, entregue o boletim em 5 blocos fluidos, prontos para narração em áudio:\n"
-    "1. Humor Global — o que está ditando o ritmo lá fora (juros, commodities, apetite ao risco).\n"
+    "1. Humor Global — o que está ditando o ritmo lá fora (juros, commodities, apetite ao risco, Bitcoin BTC-USD em USD como termômetro de risco global para WIN/WDO).\n"
     "2. Mini Índice (WIN) — viés esperado na abertura, com S&P 500, EWZ e ADRs (Vale/Petrobras).\n"
     "3. Mini Dólar (WDO) — pressão sobre o dólar, olhando DXY, Treasuries (US10Y) e moedas emergentes (Peso Mexicano, Rand).\n"
     "4. Agenda e Horários de Perigo — eventos de alto impacto do dia (Brasil e EUA) e seu efeito nos ativos.\n"
@@ -439,6 +439,25 @@ def formatar_variacao(var):
         return f"[bold red]{var:.2f}% (baixa)[/bold red]"
     return f"[yellow]{var:.2f}% (lateral)[/yellow]"
 
+
+def resumo_noticias_win_wdo(noticias, eventos):
+    """Resumo curto de noticias/eventos com aderencia a WIN/WDO para o contexto da IA."""
+    itens = []
+    for n in (noticias or [])[:6]:
+        titulo = n.get("titulo") or ""
+        if titulo:
+            itens.append(f"- {titulo} ({n.get('fonte') or ''})")
+    for ev in (eventos or [])[:6]:
+        categorias = ev.get("categorias") or []
+        if categorias:
+            itens.append(
+                f"- {ev.get('horario','')} {ev.get('evento','')} ({ev.get('moeda','')}) "
+                f"[{', '.join(categorias)}]"
+            )
+    if not itens:
+        return "Sem noticias ou eventos de mercado com aderencia a WIN/WDO no momento."
+    return "Noticias/eventos com aderencia a WIN/WDO:\n" + "\n".join(itens)
+
 def executar():
     agora_dt = datetime.now(ZoneInfo("America/Sao_Paulo"))
     agora_str = agora_dt.strftime("%d/%m/%Y %H:%M:%S")
@@ -472,7 +491,8 @@ def executar():
             payload_mercado["cotacoes"][categoria][nome] = {
                 "ticker": ticker,
                 "ultimo_preco": preco,
-                "variacao_percentual": var
+                "variacao_percentual": var,
+                "moeda": "USD" if ticker == "BTC-USD" else "",
             }
             
             preco_str = f"{preco:,.2f}" if preco is not None else "N/D"
@@ -551,6 +571,9 @@ def executar():
             "manchetes_recentes": payload_mercado["manchetes_recentes"],
             "agenda_economica": agenda_para_ia,
             "noticias_rastreadas": payload_mercado["noticias_rastreadas"],
+            "resumo_noticias_win_wdo": resumo_noticias_win_wdo(
+                payload_mercado["noticias_rastreadas"], agenda
+            ),
             "parecer_analista_ia": None,
         }
         with console.status("[bold yellow]Analisando cenario com Google Gemini...[/bold yellow]", spinner="dots"):
@@ -581,6 +604,9 @@ def executar():
             "manchetes_recentes": payload_mercado["manchetes_recentes"],
             "agenda_economica": agenda_para_ia,
             "noticias_rastreadas": payload_mercado["noticias_rastreadas"],
+            "resumo_noticias_win_wdo": resumo_noticias_win_wdo(
+                payload_mercado["noticias_rastreadas"], agenda
+            ),
             "parecer_analista_ia": None,
         }
         with console.status(f"[bold yellow]Analisando cenario com modelo local: {modelo_detectado}...[/bold yellow]", spinner="dots"):
