@@ -5,6 +5,9 @@
 config.json
 api gemini.txt
 .streamlit/secrets.toml
+HISTORICO_CONSTRUCAO.md
+Prompt Pablo Spyer.txt
+Prompt.txt
 
 # Dados gerados pelo sistema (não versionar)
 dicionario_traducoes.json
