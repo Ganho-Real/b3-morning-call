@@ -37,7 +37,7 @@ Placar de viés do Mini Índice (WIN) e Mini Dólar (WDO), editor de prompt do a
 - **Interface de terminal** (`iniciar.py` / `iniciar.bat`): menu interativo que mantém o terminal visível, com saldo ao vivo via MT5 e ordem só após risco PASS + confirmação do usuário.
 - **Painel web interativo** (`app_web.py`): dashboard Streamlit em tema dark com mapa-múndi em SVG embutido (sem dependência de CDN), ranking de variação com porcentagem dentro das barras, página de agenda com filtros e página de análise da IA.
 - **Mapa-múndi interativo (SVG, zero CDN)**: fundo `#0b0f19`, continentes em `#1e293b` com contorno `#334155`, bolinhas esmeralda (`#10B981`) para alta e coral (`#EF4444`) para queda, posicionadas por latitude/longitude (`x = (lon + 180) × 1000/360`, `y = (90 − lat) × 500/180`). Hover em qualquer linha da lista lateral ou na bolinha cresce a marca, acende um halo de brilho e exibe um tooltip flutuante com País, Ativo, Último Preço e Variação %.
-- **Barra de cotações ao vivo** (`app_web.py`, `render_barra_ao_vivo`): dois cartões no topo da Visão Geral (IBOV/WIN e Dólar Comercial / WDO) com preço e variação em tempo real via `yfinance`, atualizados a cada 30s com `@st.fragment`, status do pregão (09h00–18h25 BRT) e referências EWZ/DXY.
+- **Barra de cotações ao vivo** (`app_web.py`, `render_barra_ao_vivo`): três cartões no topo da Visão Geral (IBOV/WIN, Dólar Comercial / WDO e Bitcoin BTC-USD) com preço e variação em tempo real via `yfinance` (com fallback Yahoo Chart e AwesomeAPI), atualizados a cada 30s com `@st.fragment`, status do pregão (09h00–18h25 BRT) e referências EWZ/DXY.
 - **Página Análise da Inteligência**: editor de prompt do analista na interface (`st.text_area` + "Salvar Prompt", gravado em `config.json`), parecer institucional e chat livre contextualizado (`st.chat_message` / `st.chat_input`) com Gemini ou Ollama, histórico de conversa por pano de dados.
 - **Agente Rastreador Econômico**: calendário multi-fonte + radar de notícias RSS customizáveis (`st.text_input` + "Adicionar Fonte", salvo em `fontes_noticias.json`). Proteções: validação de URL que bloqueia endereços locais/privados/loopback (mitigação SSRF) e escape de títulos com validação de esquema `http/https` nos links renderizados (mitigação XSS).
 
@@ -70,6 +70,23 @@ Placar de viés do Mini Índice (WIN) e Mini Dólar (WDO), editor de prompt do a
 | Cripto & Liquidez | Bitcoin (USD) | BTC-USD |
 
 ---
+
+## Histórico de Alterações
+
+Registro resumido das alterações nas sessões de 2026-12-11 e 2026-12-12 sobre o dashboard de pré-abertura da B3 (WIN/WDO). Detalhe completo em `HISTORICO_CONSTRUCAO.md`.
+
+### 2026-12-12 (sessão atual)
+- `fix: remove indentacao residual no HTML dos cartões ao vivo` — blocos HTML de `st.markdown(unsafe_allow_html=True)` (cartões ao vivo e estilos) passam pelo helper `_html()`, que remove a indentação inicial de cada linha, evitando que o Markdown renderize o HTML como bloco de código `<pre><code>`.
+- `status_pregao()` agora respeita fim de semana e feriados da B3 (via `_eh_feriado_b3`), ficando consistente com `classificar_sessao_ativo` (não exibe "Pregão Aberto" aos sábados/finais de semana).
+
+### 2026-12-12 (manutenção do repositório)
+- Remove arquivos ignorados do rastreamento do git (`HISTORICO_CONSTRUCAO.md`, `Prompt Pablo Spyer.txt`, `Prompt.txt`) e versiona `.gitignore` com as regras correspondentes.
+
+### 2026-12-11
+- Barra de cotações ao vivo (`render_barra_ao_vivo`): cartões ao vivo (IBOV/WIN, USDBRL/WDO e BTC-USD), cotações via `yfinance` com fallback Yahoo Chart e AwesomeAPI, `_fmt_valor` contra `NoneType`, auto-atualização `@st.fragment` e status do pregão em horário de Brasília.
+- Fuso horário: todas as `datetime.now()` usam `ZoneInfo("America/Sao_Paulo")`; panos JSON gravam `data_hora_brasilia`, `dia_semana` e `timestamp_iso` (offset `-03:00`).
+- Estilo âncora de mercado e narração em áudio (edge-tts) na página Análise da Inteligência.
+- Segurança: gate de senha, proteção XSS (`html.escape`) e SSRF (`_url_seguro`), segredos via `st.secrets` na nuvem.
 
 ## Estrutura de Pastas e Arquivos
 
