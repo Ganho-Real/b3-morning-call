@@ -5,8 +5,11 @@ exibe: KPIs de pré-abertura, mapa-múndi dos ativos, ranking de variações,
 agenda econômica e o parecer do analista de IA. Não altera iniciar.py nem
 morning_call_ai.py — apenas reusa as funções e dados deles.
 """
+import hmac
+import html
 import json
 import logging
+import os
 import re
 import textwrap
 from datetime import datetime
@@ -28,6 +31,9 @@ from morning_call_ai import (
     obter_prompt_analista,
     salvar_prompt_custom,
     conversar_com_analista,
+    CONFIG_PATH,
+    carregar_config,
+    obter_modelo_ollama,
 )
 from ag_cal_eco import (
     carregar_fontes_noticias,
@@ -37,6 +43,45 @@ from ag_cal_eco import (
 )
 
 st.set_page_config(page_title="Morning Call B3", layout="wide", initial_sidebar_state="expanded")
+
+
+def _ler_senha_acesso():
+    """Lê a senha de acesso de st.secrets, variável de ambiente ou config.json."""
+    try:
+        if st.secrets.get("senha_acesso"):
+            return st.secrets["senha_acesso"]
+    except Exception:
+        pass
+    senha_env = os.environ.get("SENHA_ACESSO")
+    if senha_env:
+        return senha_env
+    try:
+        cfg = carregar_config()
+        return cfg.get("senha_acesso", "")
+    except Exception:
+        return ""
+
+
+def _exige_autenticacao():
+    """True se há senha configurada e o usuário ainda não autenticou."""
+    if not _ler_senha_acesso():
+        return False
+    return not st.session_state.get("autenticado", False)
+
+
+# --- Gate de acesso: bloqueia toda a renderização antes da autenticação ---
+if _exige_autenticacao():
+    st.title("Acesso Restrito")
+    st.caption("Informe a senha de acesso para continuar.")
+    senha_digitada = st.text_input("Senha de acesso", type="password")
+    if st.button("Entrar"):
+        senha_real = _ler_senha_acesso()
+        if hmac.compare_digest(senha_digitada or "", senha_real):
+            st.session_state["autenticado"] = True
+            st.rerun()
+        else:
+            st.error("Senha incorreta.")
+    st.stop()
 
 st.markdown(
     """
@@ -779,9 +824,9 @@ elif pagina == "Agente Rastreador Econômico":
         noticias = rastrear_noticias_mercado(fontes_usuario)
     if noticias:
         for n in noticias[:20]:
-            titulo = n["titulo"].replace("[", "\\[").replace("]", "\\]")
+            titulo = html.escape(n["titulo"]).replace("[", "\\[").replace("]", "\\]")
             link = n["link"]
-            fonte = n["fonte"]
+            fonte = html.escape(n["fonte"])
             if link and link.startswith(("http://", "https://")):
                 st.markdown(f"- [{titulo}]({link})  _{fonte}_")
             else:
@@ -796,16 +841,18 @@ elif pagina == "Análise da Inteligência":
     c1, c2 = st.columns(2)
     with c1:
         if win:
+            valor_win = html.escape(win.split(":", 1)[-1].strip())
             st.markdown(
                 f'<div class="vies-card"><p class="vies-titulo">Mini Índice (WIN)</p>'
-                f'<p class="vies-valor">{win.split(":", 1)[-1].strip()}</p></div>',
+                f'<p class="vies-valor">{valor_win}</p></div>',
                 unsafe_allow_html=True,
             )
     with c2:
         if wdo:
+            valor_wdo = html.escape(wdo.split(":", 1)[-1].strip())
             st.markdown(
                 f'<div class="vies-card"><p class="vies-titulo">Mini Dólar (WDO)</p>'
-                f'<p class="vies-valor">{wdo.split(":", 1)[-1].strip()}</p></div>',
+                f'<p class="vies-valor">{valor_wdo}</p></div>',
                 unsafe_allow_html=True,
             )
     # Diagnóstico claro de falha de IA: consultar_gemini/consultar_ollama gravam
@@ -830,17 +877,6 @@ elif pagina == "Análise da Inteligência":
     else:
         st.markdown("_Parecer sem conteúdo disponível._")
 
-    if not tem_conteudo:
-        if st.button("Gerar Análise da Inteligência Agora", width="stretch"):
-            with st.spinner("Gerando o parecer do analista de IA..."):
-                try:
-                    executar_morning_call()
-                except Exception as e:
-                    logging.exception("Falha ao gerar a analise da inteligencia")
-                    st.error("Falha ao gerar a analise. Verifique a chave da API, o modelo e a conexao, e tente novamente.")
-                else:
-                    st.rerun()
-
     st.divider()
     with st.expander("⚙️ Editar Prompt do Analista"):
         prompt_atual = obter_prompt_analista()
@@ -850,19 +886,62 @@ elif pagina == "Análise da Inteligência":
             height=260,
             key="prompt_analista_editor",
         )
-        if st.button("Salvar Prompt", width="stretch"):
-            if salvar_prompt_custom(prompt_editado):
-                st.success("Prompt salvo. Ele sera usado no parecer e no chat.")
-                with st.spinner("Regenerando a analise com o novo prompt..."):
-                    try:
-                        executar_morning_call()
-                    except Exception as e:
-                        logging.exception("Falha ao regenerar a analise com o novo prompt")
-                        st.error("Falha ao regenerar a analise com o novo prompt. Verifique a chave da API, o modelo e a conexao, e tente novamente.")
-                    else:
-                        st.rerun()
-            else:
-                st.error("Não foi possível salvar o prompt.")
+        col1, col2 = st.columns(2)
+        with col1:
+            if st.button("Salvar Prompt", width="stretch"):
+                if salvar_prompt_custom(prompt_editado):
+                    st.success("Prompt salvo. Ele sera usado no parecer e no chat.")
+                else:
+                    st.error("Não foi possível salvar o prompt.")
+        with col2:
+            if st.button("Rodar IA com este Prompt", width="stretch"):
+                if not salvar_prompt_custom(prompt_editado):
+                    st.error("Não foi possível salvar o prompt.")
+                else:
+                    with st.spinner("Executando a IA com o prompt atual..."):
+                        try:
+                            cfg = carregar_config()
+                            provedor_ia = cfg.get("provedor_ia") or "gemini"
+                            gemini_api_key = cfg.get("gemini_api_key")
+                            modelo_gemini = cfg.get("modelo_gemini") or "gemini-3.5-flash"
+                            if not CONFIG_PATH.exists():
+                                provedor_ia = "gemini"
+                                modelo_gemini = "gemini-3.5-flash-lite"
+                                if not gemini_api_key:
+                                    try:
+                                        gemini_api_key = st.secrets.get("gemini_api_key")
+                                    except Exception:
+                                        pass
+                            if provedor_ia == "gemini" and gemini_api_key:
+                                parecer_texto, _modelo_usado = consultar_gemini(
+                                    dados, gemini_api_key, modelo_gemini
+                                )
+                            else:
+                                modelo_ollama = obter_modelo_ollama()
+                                if not modelo_ollama:
+                                    raise RuntimeError(
+                                        "Nenhum modelo Ollama disponível em localhost:11434"
+                                    )
+                                parecer_texto = consultar_ollama(dados, modelo_ollama)
+
+                            if selecionado:
+                                caminho_pano = Path(HISTORICO_DIR, selecionado)
+                                dados_pano = json.loads(
+                                    caminho_pano.read_text(encoding="utf-8")
+                                )
+                                dados_pano["parecer_analista_ia"] = parecer_texto
+                                caminho_pano.write_text(
+                                    json.dumps(
+                                        dados_pano, indent=2, ensure_ascii=False
+                                    ),
+                                    encoding="utf-8",
+                                )
+                            st.rerun()
+                        except Exception as e:
+                            logging.exception("Falha ao executar a IA com o prompt atual")
+                            st.error(
+                                "Falha ao executar a IA. Verifique a chave da API, o modelo e a conexao, e tente novamente."
+                            )
 
     st.divider()
     st.markdown("### 💬 Conversar com o Analista sobre o Cenário de Hoje")

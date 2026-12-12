@@ -4,6 +4,7 @@
 # Configurações e segredos (NUNCA commitar — chaves de API)
 config.json
 api gemini.txt
+.streamlit/secrets.toml
 
 # Dados gerados pelo sistema (não versionar)
 dicionario_traducoes.json
