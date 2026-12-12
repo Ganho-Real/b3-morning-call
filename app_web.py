@@ -40,6 +40,7 @@ from morning_call_ai import (
     obter_modelo_ollama,
     consultar_gemini,
     consultar_ollama,
+    DIAS_SEMANA,
 )
 from ag_cal_eco import (
     carregar_fontes_noticias,
@@ -987,10 +988,20 @@ elif pagina == "Análise da Inteligência":
                                     except Exception:
                                         pass
                             if provedor_ia == "gemini" and gemini_api_key:
+                                agora_brt = datetime.now(BR_TZ)
+                                dados["data_hora_brasilia"] = agora_brt.strftime(
+                                    "%d/%m/%Y %H:%M:%S"
+                                )
+                                dados["dia_semana"] = DIAS_SEMANA[agora_brt.weekday()]
                                 parecer_texto, _modelo_usado = consultar_gemini(
                                     dados, gemini_api_key, modelo_gemini
                                 )
                             else:
+                                agora_brt = datetime.now(BR_TZ)
+                                dados["data_hora_brasilia"] = agora_brt.strftime(
+                                    "%d/%m/%Y %H:%M:%S"
+                                )
+                                dados["dia_semana"] = DIAS_SEMANA[agora_brt.weekday()]
                                 modelo_ollama = obter_modelo_ollama()
                                 if not modelo_ollama:
                                     raise RuntimeError(

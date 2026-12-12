@@ -352,7 +352,18 @@ def consultar_ollama(dados_json, modelo_nome):
     """Envia o JSON estruturado para o Ollama local agir como analista de mercado."""
     system_prompt = obter_prompt_analista()
 
-    prompt_usuario = f"Analise os seguintes dados de pré-abertura coletados agora:\n\n{json.dumps(dados_json, indent=2, ensure_ascii=False)}"
+    agora_brt = datetime.now(ZoneInfo("America/Sao_Paulo"))
+    data_hora_brasilia = agora_brt.strftime("%d/%m/%Y %H:%M:%S")
+    dia_semana = DIAS_SEMANA[agora_brt.weekday()]
+    dados_json["data_hora_brasilia"] = data_hora_brasilia
+    dados_json["dia_semana"] = dia_semana
+
+    prompt_usuario = (
+        f"DATA E HORA ATUAL EXATA EM BRASÍLIA: {dia_semana}, {data_hora_brasilia} "
+        f"(Use exatamente esta data e hora na abertura do boletim).\n\n"
+        f"Analise os seguintes dados de pré-abertura coletados agora:\n\n"
+        f"{json.dumps(dados_json, indent=2, ensure_ascii=False)}"
+    )
 
     payload = {
         "model": modelo_nome,
@@ -379,8 +390,16 @@ def consultar_gemini(dados_json, api_key, modelo_nome):
     try:
         client = genai.Client(api_key=api_key)
 
+        agora_brt = datetime.now(ZoneInfo("America/Sao_Paulo"))
+        data_hora_brasilia = agora_brt.strftime("%d/%m/%Y %H:%M:%S")
+        dia_semana = DIAS_SEMANA[agora_brt.weekday()]
+        dados_json["data_hora_brasilia"] = data_hora_brasilia
+        dados_json["dia_semana"] = dia_semana
+
         system_instruction = obter_prompt_analista()
         prompt = (
+            f"DATA E HORA ATUAL EXATA EM BRASÍLIA: {dia_semana}, {data_hora_brasilia} "
+            f"(Use exatamente esta data e hora na abertura do boletim).\n\n"
             "Analise os seguintes dados de pré-abertura coletados agora:\n\n"
             + json.dumps(dados_json, indent=2, ensure_ascii=False)
         )
