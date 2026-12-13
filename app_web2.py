@@ -1,5 +1,4 @@
 import asyncio
-import hmac
 import html
 import json
 import logging
@@ -96,31 +95,6 @@ def _fmt_num(valor, formato=",.2f", prefixo="", sufixo="", fallback="N/D"):
     return f"{prefixo}{format(n, formato)}{sufixo}"
 
 
-def _ler_senha_acesso():
-    try:
-        if st.secrets.get("senha_acesso"):
-            return st.secrets["senha_acesso"]
-    except Exception:
-        pass
-    senha_env = os.environ.get("SENHA_ACESSO")
-    if senha_env:
-        return senha_env
-    try:
-        cfg = carregar_config()
-        return cfg.get("senha_acesso", "")
-    except Exception:
-        return ""
-
-
-if _ler_senha_acesso() and not st.session_state.get("autenticado", False):
-    st.title("Acesso Restrito")
-    senha_digitada = st.text_input("Senha de acesso", type="password")
-    if st.button("Entrar"):
-        if hmac.compare_digest(senha_digitada or "", _ler_senha_acesso()):
-            st.session_state["autenticado"] = True
-            st.rerun()
-        st.error("Senha incorreta.")
-    st.stop()
 
 
 st.markdown(
