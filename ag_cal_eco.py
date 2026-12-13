@@ -204,17 +204,33 @@ def _buscar_feed(url):
 
 
 def _url_seguro(url):
-    """Valida esquema e destino da URL para evitar requisicoes a locais/privados (SSRF)."""
+    """Valida esquema e destino da URL para evitar requisicoes a locais/privados (SSRF).
+
+    Rejeita credenciais embutidas (usuario:senha@host), normaliza o hostname
+    (minusculo, sem ponto final) e verifica TODOS os IPs resolvidos pelo DNS contra
+    redes privadas/loopback/link-local, nao apenas o primeiro retorno do DNS.
+    """
     try:
         partes = urlparse(url.strip())
         if partes.scheme not in ("http", "https"):
             return False
+        netloc = partes.netloc or ""
+        if "@" in netloc:
+            return False
         host = partes.hostname
         if not host:
             return False
-        ip = socket.gethostbyname(host)
-        endereco = ipaddress.ip_address(ip)
-        return not any(endereco in rede for rede in _PRIVADOS)
+        host = host.rstrip(".").lower()
+        if not host:
+            return False
+        for _familia, _tipo, _proto, _canon, sockaddr in socket.getaddrinfo(host, None):
+            try:
+                endereco = ipaddress.ip_address(sockaddr[0])
+            except Exception:
+                continue
+            if any(endereco in rede for rede in _PRIVADOS):
+                return False
+        return True
     except Exception:
         return False
 
