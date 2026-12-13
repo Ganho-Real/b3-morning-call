@@ -712,6 +712,13 @@ def conversar_com_analista(pergunta, dados_json, historico):
     return (resp.json().get("response", "Sem resposta do modelo."), modelo_ollama)
 
 
+def listar_historicos():
+    """Retorna lista de arquivos panorama_*.json ordenada do mais recente para o mais antigo."""
+    if not HISTORICO_DIR.exists():
+        return []
+    return sorted(HISTORICO_DIR.glob("panorama_*.json"), reverse=True)
+
+
 def carregar(caminho=None):
     """Carrega um pano historico (JSON) e retorna (dados, lista_de_arquivos).
 
