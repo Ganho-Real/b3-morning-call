@@ -92,20 +92,21 @@ Registro resumido das alterações nas sessões de 2026-12-11 e 2026-12-12 sobre
 
 ```
 007_Projeto_B3_MorningCall/
+├── Home.py                        # Ponto de entrada unico: tela de senha (sem menu lateral), logout e navegacao entre as duas paginas de conteudo
 ├── README.md                      # Este arquivo
-├── HISTORICO_CONSTRUCAO.md        # Registro das alterações feitas no projeto
+├── HISTORICO_CONSTRUCAO.md        # Registro das alteracoes feitas no projeto
 ├── iniciar.py                     # Orquestrador e menu interativo do terminal
 ├── iniciar.bat                    # Inicializa o terminal (cmd /K + pause)
 ├── morning_call_ai.py             # Coleta de cotações, agenda (via ag_cal_eco) e parecer IA; salva panorama JSON
-├── ag_cal_eco.py                  # Agente de calendário econômico (múltiplas fontes, dedup, tradução com memória, validação SSRF/XSS)
-├── app_web.py                     # Dashboard Streamlit (Visão Geral, Ranking, Agente Rastreador Econômico, Análise da Inteligência, Histórico)
-├── config.json                    # Configurações (provedor_ia, modelo_ollama, gemini_api_key, modelo_gemini, prompt_analista_custom)
-├── fontes_noticias.json           # Fontes RSS customizadas pelo usuário (gerado automaticamente)
-├── dicionario_traducoes.json      # Memória persistente de traduções (gerado automaticamente)
-├── requirements.txt               # Dependências Python
+├── ag_cal_eco.py                  # Agente de calendario economico (multiplas fontes, dedup, traducao com memoria, validacao SSRF/XSS)
+├── app_web.py                     # Dashboard Streamlit (Visao Geral, Ranking, Agente Rastreador Economico, Analise da Inteligencia, Historico)
+├── config.json                    # Configuracoes (provedor_ia, modelo_ollama, gemini_api_key, modelo_gemini, prompt_analista_custom)
+├── fontes_noticias.json           # Fontes RSS customizadas pelo usuario (gerado automaticamente)
+├── dicionario_traducoes.json      # Memoria persistente de traducao (gerado automaticamente)
+├── requirements.txt               # Dependencias Python
 ├── .streamlit/
 │   └── config.toml                # Tema dark do Streamlit
-├── historico_json/                # Panos salvos (panorama_YYYY-MM-DD_HH-MM-SS.json, em horário de São Paulo)
+├── historico_json/                # Panos salvos (panorama_YYYY-MM-DD_HH-MM-SS.json, em horario de Sao Paulo)
 └── docs/
     └── prints/                    # Capturas de tela do dashboard (01 a 04)
 ```
@@ -160,6 +161,20 @@ streamlit run app_web.py
 ```
 Acesse `http://localhost:8501`. No sidebar você navega pelas páginas (Visão Geral, Ranking, Agente Rastreador Econômico, Análise da Inteligência, Histórico) e pode regenerar os dados com o botão "Atualizar dados agora (rodar Morning Call)".
 
+
+---
+
+## Ponto de Entrada — `Home.py` e Gate de Senha
+
+O `Home.py` é o ponto de entrada único do aplicativo. Ele exibe a **tela de senha sem menu lateral**: o usuário deve digitar a senha de acesso (configurada via `SENHA_ACESSO` em `st.secrets`, variável de ambiente ou `config.json`) antes de qualquer coisa carregar. Somente após a autenticação é mostrada a escolha entre as duas páginas de conteúdo:
+
+- **Morning Call B3 — Dashboard** (`pages/1_Dashboard_Morning_Call.py`)
+- **WIN & WDO — Executivo** (`pages/2_WIN_WDO_Executivo.py`)
+
+No sidebar (somente após o login) há um botão **"Sair / Voltar à escolha de página"** que desloga o usuário e retorna à tela de senha.
+
+O gate é **fail-closed**: se nenhuma senha estiver configurada, o acesso é negado imediatamente (`st.stop()`), impedindo qualquer navegação sem autenticação.
+
 ---
 
 ## Deploy Seguro no Streamlit Cloud
@@ -168,8 +183,8 @@ Para publicar no Streamlit Cloud de forma segura:
 
 1. Adicione o repositório ao Streamlit Cloud e defina a branch `main`.
 2. No painel do app, em **Settings → Secrets**, insira a chave da Gemini no formato `gemini_api_key = "<SUA_CHAVE>"`. Não coloque a chave no código nem no `config.json` do repositório público.
-3. O `config.json` versionado deve manter `"provedor_ia": "gemini"` e `"modelo_gemini": "gemini-3.5-flash"`, mas a chave real vem dos Secrets.
-4. Defina o arquivo `senha_acesso` (ou proteja o app com autenticação do Streamlit Cloud) para evitar acesso não autorizado ao painel de análise e ao editor de prompt.
+3. Defina `senha_acesso = "<SUA_SENHA>"` em **Settings → Secrets** (ou a variável de ambiente `SENHA_ACESSO`). Sem isso o `Home.py` nega o acesso (fail-closed).
+4. O `config.json` versionado deve manter `"provedor_ia": "gemini"` e `"modelo_gemini": "gemini-3.5-flash"`, mas a chave real vem dos Secrets.
 5. Verifique se `requirements.txt` lista todas as dependências (incluindo `feedparser`, `google-genai`, `yfinance`, `requests`, `plotly`, `streamlit`).
 6. Os panos são gerados em tempo real pelo botão "Atualizar dados agora"; não é necessário versionar `historico_json/`.
 
