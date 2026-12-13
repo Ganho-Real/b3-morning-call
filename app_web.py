@@ -212,6 +212,11 @@ st.markdown(
 
 BR_TZ = ZoneInfo("America/Sao_Paulo")
 
+VOZES_TTS_PT_BR = [
+    "pt-BR-AntonioNeural",
+    "pt-BR-FranciscaNeural",
+]
+
 # Um ponto por país no mapa (1 única série = identidade de país; sem legenda por país).
 PAIS_COORDS = {
     "Estados Unidos": (37.0902, -95.7129),
@@ -723,17 +728,17 @@ def limpar_texto_para_audio(texto):
     return t
 
 
-async def _synthesizar_audio_edge_tts(texto, caminho_saida):
-    """Gera arquivo MP3 com edge-tts (voz pt-BR-AntonioNeural, rate +12%)."""
+async def _synthesizar_audio_edge_tts(texto, caminho_saida, voz="pt-BR-AntonioNeural"):
+    """Gera arquivo MP3 com edge-tts (voz pt-BR, rate +12%)."""
     communicate = edge_tts.Communicate(
         texto,
-        voice="pt-BR-AntonioNeural",
+        voice=voz,
         rate="+12%",
     )
     await communicate.save(caminho_saida)
 
 
-def gerar_audio_edge_tts(texto):
+def gerar_audio_edge_tts(texto, voz="pt-BR-AntonioNeural"):
     """Retorna bytes MP3 do texto narrado via edge-tts."""
     texto_limpo = limpar_texto_para_audio(texto)
     if not texto_limpo:
@@ -741,7 +746,7 @@ def gerar_audio_edge_tts(texto):
     with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
         caminho_tmp = tmp.name
     try:
-        asyncio.run(_synthesizar_audio_edge_tts(texto_limpo, caminho_tmp))
+        asyncio.run(_synthesizar_audio_edge_tts(texto_limpo, caminho_tmp, voz=voz))
         with open(caminho_tmp, "rb") as f:
             return f.read()
     finally:
@@ -749,6 +754,82 @@ def gerar_audio_edge_tts(texto):
             os.unlink(caminho_tmp)
         except Exception:
             pass
+
+
+CSS_TTS = """
+.tts-container{font-size:14px;line-height:1.75;margin:8px 0}
+.tts-bloco{display:block;padding:2px 6px;border-radius:4px;transition:background 0.15s,color 0.15s;white-space:pre-wrap}
+.tts-bloco.tts-ativo{background:#3987e5;color:#0b0f19;font-weight:600}
+"""
+
+
+SCRIPT_TTS = """
+<script>
+(function(){
+  var pai = window.parent;
+  if(!pai) return;
+  var blocos = pai.document.querySelectorAll('.tts-bloco');
+  if(!blocos.length) return;
+  var total = blocos.length;
+  var durFallback = Math.max(total * 1.0, 1);
+  var audio = null;
+  var marcado = -1;
+  var marcar = function(){
+    var dur = (audio && audio.duration && !isNaN(audio.duration) && audio.duration > 0)
+      ? audio.duration : durFallback;
+    var t = (audio && audio.currentTime) || 0;
+    var idx = Math.min(Math.floor((t / dur) * total), total - 1);
+    if(idx < 0) idx = 0;
+    if(idx === marcado) return;
+    marcado = idx;
+    for(var i = 0; i < total; i++){
+      var ativo = i === idx;
+      blocos[i].classList.toggle('tts-ativo', ativo);
+      if(ativo) blocos[i].scrollIntoView({behavior:'smooth', block:'center', inline:'nearest'});
+    }
+  };
+  var tentar = function(){
+    audio = pai.document.querySelector('audio');
+    if(!audio){ setTimeout(tentar, 300); return; }
+    audio.addEventListener('timeupdate', marcar);
+    audio.addEventListener('play', marcar);
+    audio.addEventListener('ended', function(){
+      for(var i = 0; i < total; i++) blocos[i].classList.remove('tts-ativo');
+      marcado = -1;
+    });
+    marcar();
+  };
+  tentar();
+})();
+</script>
+"""
+
+
+def _dividir_blocos(texto):
+    """Divide o boletim em blocos/frases para destaque progressivo."""
+    partes = re.split(r"(?<=[.!?…])\s+|\n+", texto or "")
+    return [p.strip() for p in partes if p.strip()]
+
+
+def render_boletim_tts(texto):
+    """Renderiza o boletim em blocos escapados com destaque progressivo sincronizado ao áudio."""
+    blocos = _dividir_blocos(texto)
+    if not blocos:
+        return
+    partes_html = []
+    for i, bloco in enumerate(blocos):
+        partes_html.append(
+            f'<span id="tts-bloco-{i}" class="tts-bloco">{html.escape(bloco)}</span>'
+        )
+    html_blocos = " ".join(partes_html)
+    st.markdown(
+        _html(f"""
+        <style>{CSS_TTS}</style>
+        <div class="tts-container" id="tts-texto">{html_blocos}</div>
+        """),
+        unsafe_allow_html=True,
+    )
+    st.components.v1.html(_html(SCRIPT_TTS), height=0)
 
 
 def extrair_vies(texto):
@@ -1285,30 +1366,47 @@ elif pagina == "Análise da Inteligência":
             corpo = corpo.replace(alvo, "", 1)
     corpo = re.sub(r"^={5,}\s*", "", corpo, flags=re.M).strip()
 
+    texto_tts = limpar_texto_para_audio(corpo)
     tem_conteudo = bool(corpo) and not parecer_erro
     if tem_conteudo:
-        st.markdown(corpo)
+        render_boletim_tts(texto_tts)
     else:
         st.markdown("_Parecer sem conteúdo disponível._")
 
     # Botão de narração em áudio do parecer
     st.divider()
-    col_audio, _ = st.columns([1, 4])
-    with col_audio:
+    # --- Controle de áudio: seletor de voz + botão na mesma linha ---
+    if "voz_tts" not in st.session_state:
+        st.session_state["voz_tts"] = VOZES_TTS_PT_BR[0]
+    col_voz, col_botao = st.columns([2, 3])
+    with col_voz:
+        voz_escolhida = st.selectbox(
+            "Voz (edge-tts)",
+            VOZES_TTS_PT_BR,
+            key="voz_tts",
+        )
+    with col_botao:
         if st.button("🔊 Ouvir Análise em Áudio", width="stretch"):
             if not corpo:
                 st.warning("Não há conteúdo de áudio para narrar.")
             else:
-                with st.spinner("Gerando narração em áudio..."):
+                chave_audio = (voz_escolhida, corpo)
+                if st.session_state.get("audio_chave") != chave_audio:
                     try:
-                        audio_bytes = gerar_audio_edge_tts(corpo)
-                        if audio_bytes:
-                            st.audio(audio_bytes, format="audio/mp3", autoplay=True)
-                        else:
-                            st.error("Não foi possível gerar o áudio.")
-                    except Exception as e:
+                        with st.spinner("Gerando narração em áudio..."):
+                            audio_bytes = gerar_audio_edge_tts(corpo, voz=voz_escolhida)
+                    except Exception:
                         logging.exception("Falha ao gerar áudio com edge-tts")
+                        st.session_state.pop("audio_bytes", None)
+                        st.session_state.pop("audio_chave", None)
                         st.error("Falha ao gerar a narração em áudio.")
+                        audio_bytes = None
+                    if audio_bytes:
+                        st.session_state["audio_bytes"] = audio_bytes
+                        st.session_state["audio_chave"] = chave_audio
+                audio_bytes = st.session_state.get("audio_bytes")
+                if audio_bytes:
+                    st.audio(audio_bytes, format="audio/mp3", autoplay=True)
 
     st.divider()
     with st.expander("⚙️ Editar Prompt do Analista"):
