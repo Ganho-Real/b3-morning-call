@@ -37,6 +37,7 @@ from morning_call_ai import (
     salvar_prompt_custom,
     conversar_com_analista,
     CONFIG_PATH,
+    carregar,
     carregar_config,
     obter_modelo_ollama,
     consultar_gemini,

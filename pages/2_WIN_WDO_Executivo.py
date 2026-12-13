@@ -20,6 +20,7 @@ from morning_call_ai import (
     CONFIG_PATH,
     DIAS_SEMANA,
     HISTORICO_DIR,
+    carregar,
     carregar_config,
     consultar_gemini,
     consultar_ollama,
