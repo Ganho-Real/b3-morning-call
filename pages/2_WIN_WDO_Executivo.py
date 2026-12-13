@@ -1,0 +1,316 @@
+import asyncio
+import hmac
+import html
+import json
+import logging
+import math
+import os
+import re
+import tempfile
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import edge_tts
+import plotly.graph_objects as go
+import requests
+import streamlit as st
+
+from morning_call_ai import (
+    CONFIG_PATH,
+    DIAS_SEMANA,
+    HISTORICO_DIR,
+    carregar_config,
+    consultar_gemini,
+    consultar_ollama,
+    conversar_com_analista,
+    data_por_extenso,
+    executar as executar_morning_call,
+    obter_modelo_ollama,
+    obter_prompt_analista,
+    salvar_prompt_custom,
+)
+
+try:
+    from ag_cal_eco import (
+        _normalizar,
+        _url_seguro,
+        carregar_fontes_noticias,
+        salvar_fontes_noticias,
+    )
+except ImportError as exc:
+    st.error("Erro ao importar ag_cal_eco.")
+    st.exception(exc)
+    st.stop()
+
+BR_TZ = ZoneInfo("America/Sao_Paulo")
+COR_LARANJA = "#F97316"
+COR_AZUL = "#38BDF8"
+COR_VERDE = "#10B981"
+COR_VERMELHO = "#EF4444"
+COR_AMARELO = "#F59E0B"
+COR_ROXO = "#A855F7"
+COR_CINZA = "#94A3B8"
+
+VOZES_TTS_PT_BR = [
+    "pt-BR-AntonioNeural",
+    "pt-BR-FranciscaNeural",
+    "pt-BR-ThalitaMultilingualNeural",
+]
+
+PRESETS_TTS = {
+    "Padrão Âncora": {"rate": "+0%", "pitch": "+0Hz"},
+    "Narrador Rápido": {"rate": "+15%", "pitch": "+0Hz"},
+    "Grave/Cadenciado": {"rate": "-10%", "pitch": "-5Hz"},
+    "Animado/Agudo": {"rate": "+5%", "pitch": "+8Hz"},
+}
+
+ATIVOS_B3_WIN = [
+    ("EWZ (ETF Brasil EUA)", "EWZ"),
+    ("Vale (ADR NYSE)", "VALE"),
+    ("Petrobras (ADR NYSE)", "PBR"),
+    ("S&P 500 Futuro", "S&P 500"),
+    ("Petróleo Brent", "Brent"),
+]
+
+
+def _html(bloco):
+    return "\n".join(linha.lstrip() for linha in bloco.splitlines())
+
+
+def _fmt_num(valor, formato=",.2f", prefixo="", sufixo="", fallback="N/D"):
+    if valor is None:
+        return fallback
+    try:
+        n = float(valor)
+        if math.isnan(n) or math.isinf(n):
+            return fallback
+    except (TypeError, ValueError):
+        return fallback
+    return f"{prefixo}{format(n, formato)}{sufixo}"
+
+
+if dados is None:
+    with st.spinner("Coletando dados iniciais..."):
+        try:
+            executar_morning_call()
+        except Exception as e:
+            st.error(f"Falha na coleta inicial: {e}")
+            st.stop()
+    st.rerun()
+
+with st.sidebar:
+    st.markdown("### ⚡ MORNING CALL B3")
+    st.caption("WIN & WDO • Executive Dark")
+    st.divider()
+    if st.button("Executar Inteligência", width="stretch"):
+        with st.spinner("Executando a Inteligência..."):
+            try:
+                executar_morning_call()
+                st.session_state["gemini_alerta"] = True
+            except Exception as e:
+                st.error(f"Falha ao executar: {e}")
+        st.rerun()
+    st.divider()
+    _alerta = "🔴 " if st.session_state.get("gemini_alerta") else ""
+    pagina = st.radio(
+        "DASHBOARD MENU",
+        ["Visão Geral", "Drivers WIN & Ranking", "Rastreador Econômico",
+         f"{_alerta}Análise do Gemini", "Histórico"],
+        index=0,
+    )
+    st.divider()
+    selecionado = None
+    if arquivos:
+        nomes = [a.name for a in arquivos]
+        selecionado = st.selectbox("Pano de dados", nomes, index=0)
+        dados, _ = carregar(Path(HISTORICO_DIR, selecionado))
+    st.divider()
+    _render_chat_assistente(dados, selecionado)
+
+if dados is None:
+    st.warning("Nenhum pano encontrado em historico_json/.")
+    st.stop()
+
+st.markdown(
+    _html(f"""
+    <div class="topo-exec">
+        <div>
+            <div style="font-size:16px;font-weight:800;color:#F8FAFC;">B3 MORNING CALL — SALA DE PRÉ-ABERTURA (WIN & WDO)</div>
+            <div style="font-size:11px;color:#94A3B8;">Pano: {html.escape(dados.get("data_hora_brasilia", ""))} • IA: {html.escape(dados.get("modelo_ia_utilizado", "-"))} • BRT: {datetime.now(BR_TZ).strftime("%H:%M:%S")}</div>
+        </div>
+        <div style="font-size:12px;font-weight:700;color:#F97316;">{html.escape(status_pregao())}</div>
+    </div>
+    """),
+    unsafe_allow_html=True,
+)
+
+if pagina == "Visão Geral":
+    kpis = [
+        ("IBOV / WIN", achar(dados, "IBOV / WIN") or achar(dados, "EWZ (ETF Brasil EUA)")),
+        ("Dólar / WDO", achar(dados, "Dólar vs Peso Mexicano") or achar(dados, "Índice DXY (Dólar Global)")),
+        ("S&P 500 Futuro", achar(dados, "S&P 500 Futuro")),
+        ("US 10Y (Treasury EUA)", achar(dados, "US 10Y (Treasury EUA)")),
+        ("Índice DXY (Dólar Global)", achar(dados, "Índice DXY (Dólar Global)")),
+        ("Petróleo Brent", achar(dados, "Petróleo Brent")),
+    ]
+    cols_k = st.columns(6, gap="small")
+    for (rot, obj), col in zip(kpis, cols_k):
+        with col:
+            _render_kpi(rot, _fmt_num((obj or {}).get("ultimo_preco"), ",.2f"), (obj or {}).get("variacao_percentual"))
+
+    r1_1, r1_2, r1_3 = st.columns(3, gap="small")
+    with r1_1:
+        _box_topo("COMPARATIVO WIN / WDO (%)", "Vetor risco/índice vs pressão dólar/juros")
+        st.plotly_chart(_fig_box1_win_wdo(dados), config={"displayModeBar": False}, width="stretch")
+    with r1_2:
+        _box_topo("ATIVOS B3 / WIN (%)", "Principais referências ligadas ao índice")
+        st.plotly_chart(_fig_box2_b3_barras(dados), config={"displayModeBar": False}, width="stretch")
+    with r1_3:
+        _box_topo("VETORES & SENTIMENTO", "Destaques do pano + sentimento do mercado")
+        _render_box3_sentimento(dados)
+
+    r2_1, r2_2, r2_3 = st.columns(3, gap="small")
+    with r2_1:
+        _box_topo("MUNDO EM ALTA", "Ativos globais com variação positiva")
+        _render_box4_mundo_em_alta(dados)
+    with r2_2:
+        _box_topo("TERMÔMETRO MACRO", "S&P 500, US 10Y, DXY, Brent e EWZ")
+        _render_box5_vetores_macro(dados)
+    with r2_3:
+        _box_topo("ALERTAS DE NOTÍCIAS", "Sinais macro, fiscais e de fluxo em destaque")
+        _render_box6_alertas(dados, limite=4)
+
+elif pagina == "Drivers WIN & Ranking":
+    st.subheader("Drivers do WIN & Ranking Completo")
+    st.plotly_chart(_fig_box2_b3_barras(dados), config={"displayModeBar": False}, width="stretch")
+    rows = []
+    for cat, mapa in (dados.get("cotacoes") or {}).items():
+        for nome, v in mapa.items():
+            var = v.get("variacao_percentual")
+            rows.append({
+                "Ativo": nome,
+                "Ticker": v.get("ticker", "-"),
+                "Categoria": cat,
+                "Último": _fmt_num(v.get("ultimo_preco"), ",.2f"),
+                "Variação": _fmt_num(var, "+.2f", "", "%") if var is not None else "N/D",
+                "_v": float(var) if var is not None else -9999.0,
+            })
+    rows.sort(key=lambda r: r["_v"], reverse=True)
+    st.dataframe([{k: v for k, v in r.items() if k != "_v"} for r in rows], width="stretch", hide_index=True)
+
+elif pagina == "Rastreador Econômico":
+    st.subheader(f"Rastreador Econômico — {data_por_extenso(datetime.now(BR_TZ))}")
+    agenda = dados.get("agenda_economica") or []
+    if agenda:
+        st.dataframe(
+            [
+                {
+                    "Hora": e.get("horario", ""),
+                    "Moeda": e.get("moeda", ""),
+                    "Evento": e.get("evento", ""),
+                    "Importância": limpar_estrelas(e.get("estrelas", "")),
+                    "Projeção": e.get("forecast", ""),
+                    "Anterior": e.get("previous", ""),
+                    "Score": int(e.get("score_win_wdo") or 0),
+                }
+                for e in agenda
+            ],
+            width="stretch", hide_index=True,
+        )
+    col_u, col_b = st.columns([4, 1])
+    with col_u:
+        nova_url = st.text_input("Adicionar URL/RSS", key="w2_url")
+    with col_b:
+        if st.button("Adicionar", width="stretch"):
+            if nova_url and _url_seguro(nova_url):
+                fs = carregar_fontes_noticias()
+                if nova_url not in fs:
+                    fs.append(nova_url)
+                    salvar_fontes_noticias(fs)
+                    st.success("Fonte salva.")
+            else:
+                st.error("URL bloqueada ou inválida.")
+    _render_box6_alertas(dados, limite=10)
+
+elif pagina in ("Análise do Gemini", "🔴 Análise do Gemini"):
+    st.session_state["gemini_alerta"] = False
+    st.subheader("Análise da Inteligência, Vozes & Chat")
+    parecer = dados.get("parecer_analista_ia") or ""
+    win = next((l for l in parecer.splitlines() if "MINI INDICE" in _normalizar(l)), None)
+    wdo = next((l for l in parecer.splitlines() if "MINI DOLAR" in _normalizar(l)), None)
+    c1, c2 = st.columns(2)
+    with c1:
+        _render_kpi("MINI ÍNDICE (WIN)", win.split(":", 1)[-1].strip() if win else "N/D", None)
+    with c2:
+        _render_kpi("MINI DÓLAR (WDO)", wdo.split(":", 1)[-1].strip() if wdo else "N/D", None)
+
+    corpo = parecer
+    for alvo in (win, wdo):
+        if alvo:
+            corpo = corpo.replace(alvo, "", 1)
+    corpo = re.sub(r"^={5,}\s*", "", corpo, flags=re.M).strip()
+    st.markdown(corpo or "_Sem parecer disponível._")
+
+    cv, cp, cb = st.columns([1, 1, 1])
+    with cv:
+        voz_sel = st.selectbox("Voz", VOZES_TTS_PT_BR, key="w2_voz")
+    with cp:
+        preset_sel = st.selectbox("Tom", list(PRESETS_TTS.keys()), key="w2_preset")
+    with cb:
+        if st.button("🔊 Ouvir Análise em Áudio", width="stretch") and corpo:
+            tom = PRESETS_TTS[preset_sel]
+            try:
+                mp3 = _gerar_audio(corpo, voz_sel, tom["rate"], tom["pitch"])
+                if mp3:
+                    st.audio(mp3, format="audio/mp3", autoplay=True)
+            except Exception:
+                logging.exception("Falha TTS")
+                st.error("Erro ao gerar áudio.")
+
+    with st.expander("⚙️ Editar Prompt do Analista"):
+        p_novo = st.text_area("Prompt", value=obter_prompt_analista(), height=180, key="w2_prompt")
+        if st.button("Salvar e Rodar IA", width="stretch") and salvar_prompt_custom(p_novo):
+            with st.spinner("Consultando IA..."):
+                try:
+                    cfg = carregar_config()
+                    agora_brt = datetime.now(BR_TZ)
+                    dados["data_hora_brasilia"] = agora_brt.strftime("%d/%m/%Y %H:%M:%S")
+                    dados["dia_semana"] = DIAS_SEMANA[agora_brt.weekday()]
+                    prov = cfg.get("provedor_ia") or "gemini"
+                    chave_g = cfg.get("gemini_api_key")
+                    mod_g = cfg.get("modelo_gemini") or "gemini-3.5-flash"
+                    if not CONFIG_PATH.exists():
+                        prov, mod_g = "gemini", "gemini-3.5-flash-lite"
+                        if not chave_g:
+                            try:
+                                chave_g = st.secrets.get("gemini_api_key")
+                            except Exception:
+                                pass
+                    if prov == "gemini" and chave_g:
+                        novo_p, _ = consultar_gemini(dados, chave_g, mod_g)
+                    else:
+                        mod_o = obter_modelo_ollama()
+                        if not mod_o:
+                            raise RuntimeError("Ollama indisponível.")
+                        novo_p = consultar_ollama(dados, mod_o)
+                    if selecionado:
+                        p_arq = Path(HISTORICO_DIR, selecionado)
+                        obj = json.loads(p_arq.read_text(encoding="utf-8"))
+                        obj["parecer_analista_ia"] = novo_p
+                        p_arq.write_text(json.dumps(obj, indent=2, ensure_ascii=False), encoding="utf-8")
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Erro ao rodar IA: {e}")
+
+elif pagina == "Histórico":
+    st.subheader("Panos Salvos")
+    if arquivos:
+        st.dataframe(
+            [{"Arquivo": a.name, "Data/Hora": a.stem.replace("panorama_", "").replace("_", " ")} for a in arquivos],
+            width="stretch", hide_index=True,
+        )
+    else:
+        st.info("Nenhum pano salvo.")
+
+_render_barra_criptos()
