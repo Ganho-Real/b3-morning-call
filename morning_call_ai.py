@@ -712,5 +712,18 @@ def conversar_com_analista(pergunta, dados_json, historico):
     return (resp.json().get("response", "Sem resposta do modelo."), modelo_ollama)
 
 
+def carregar(caminho=None):
+    """Carrega um pano historico (JSON) e retorna (dados, lista_de_arquivos).
+
+    Se `caminho` for None, carrega o pano mais recente. Retorna (None, [])
+    quando nao existe historico salvo.
+    """
+    arquivos = listar_historicos()
+    if not arquivos:
+        return None, []
+    alvo = Path(caminho) if caminho else arquivos[0]
+    return json.loads(alvo.read_text(encoding="utf-8")), arquivos
+
+
 if __name__ == "__main__":
     executar()

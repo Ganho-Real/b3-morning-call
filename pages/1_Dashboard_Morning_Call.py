@@ -675,14 +675,6 @@ def listar_historicos():
     return sorted(HISTORICO_DIR.glob("panorama_*.json"), reverse=True)
 
 
-def carregar(caminho=None):
-    arquivos = listar_historicos()
-    if not arquivos:
-        return None, []
-    alvo = Path(caminho) if caminho else arquivos[0]
-    return json.loads(alvo.read_text(encoding="utf-8")), arquivos
-
-
 def achar(dados, nome):
     for itens in (dados or {}).get("cotacoes", {}).values():
         if nome in itens:
