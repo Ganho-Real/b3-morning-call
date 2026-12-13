@@ -90,6 +90,8 @@ def _fmt_num(valor, formato=",.2f", prefixo="", sufixo="", fallback="N/D"):
     return f"{prefixo}{format(n, formato)}{sufixo}"
 
 
+dados, arquivos = carregar()
+
 if dados is None:
     with st.spinner("Coletando dados iniciais..."):
         try:
