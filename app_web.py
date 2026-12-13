@@ -56,6 +56,14 @@ except ImportError as exc:
     st.exception(exc)
     st.stop()
 
+# Import isolado do Painel Executivo: nunca derruba a importacao de app_web.py
+# se o modulo novo falhar; a falha e tratada no ponto de renderizacao.
+try:
+    from painel_executivo.pagina_executiva import render_pagina_executiva
+except Exception as _exc_painel:  # noqa: BLE001
+    render_pagina_executiva = None
+    _erro_painel_executivo = _exc_painel
+
 st.set_page_config(page_title="Morning Call B3", layout="wide", initial_sidebar_state="expanded")
 
 
@@ -1046,7 +1054,7 @@ with st.sidebar:
     st.divider()
     pagina = st.radio(
         "Navegação",
-        ["Visão Geral", "Ranking", "Agente Rastreador Econômico", "Análise da Inteligência", "Histórico"],
+        ["Visão Geral", "Ranking", "Agente Rastreador Econômico", "Análise da Inteligência", "Painel Executivo", "Histórico"],
         label_visibility="collapsed",
     )
     st.divider()
@@ -1402,6 +1410,18 @@ elif pagina == "Análise da Inteligência":
                 st.error(f"Erro ao consultar o analista: {erro}")
     else:
         st.info("Selecione um pano de dados na barra lateral para conversar com o analista.")
+
+elif pagina == "Painel Executivo":
+    if render_pagina_executiva is None:
+        st.error("O modulo do Painel Executivo nao pode ser importado.")
+        st.exception(_erro_painel_executivo)
+    else:
+        try:
+            render_pagina_executiva(dados)
+        except Exception as exc:
+            logging.exception("Falha ao renderizar o Painel Executivo")
+            st.error("Falha ao executar o Painel Executivo. O restante do dashboard continua funcionando.")
+            st.exception(exc)
 
 elif pagina == "Histórico":
     st.subheader("Panos salvos")
