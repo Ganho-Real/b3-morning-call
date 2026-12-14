@@ -32,10 +32,10 @@ COR_AMARELO = "#F59E0B"
 COR_ROXO = "#A855F7"
 COR_CINZA = "#94A3B8"
 ATIVOS_B3_WIN = [
-    ("EWZ (ETF Brasil EUA)", "EWZ"),
     ("Vale (ADR NYSE)", "VALE"),
     ("Petrobras (ADR NYSE)", "PBR"),
     ("S&P 500 Futuro", "S&P 500"),
+    ("EWZ (ETF Brasil EUA)", "EWZ"),
     ("Petróleo Brent", "Brent"),
 ]
 
