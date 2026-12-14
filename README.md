@@ -189,3 +189,11 @@ Para publicar no Streamlit Cloud de forma segura:
 6. Os panos são gerados em tempo real pelo botão "Atualizar dados agora"; não é necessário versionar `historico_json/`.
 
 > **Nota:** as capturas em `docs/prints/` refletem o estado do dashboard em `http://localhost:8501` com o pano mais recente gerado pelo Morning Call.
+
+---
+
+## Contribuidores
+
+- **Leandro Dilelle** ([@Ganho-Real](https://github.com/Ganho-Real)) — criador e mantenedor do projeto.
+- **Claude** — coautor no desenvolvimento inicial do dashboard.
+- **Pelego** 😎 — agente pessoal do Leandro; revisão de código, correção da página WIN & WDO Executivo, fechamento de segurança (gate de senha e proteção de segredos) e placar determinístico de viés WIN/WDO.
