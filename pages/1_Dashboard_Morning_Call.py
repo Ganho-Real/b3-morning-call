@@ -70,6 +70,14 @@ except Exception as _exc_painel:  # noqa: BLE001
     render_pagina_executiva = None
     _erro_painel_executivo = _exc_painel
 
+# Placar determinístico de viés (módulo puro). Import tolerante: cache
+# antigo no Streamlit Cloud não pode derrubar a página.
+try:
+    from placar_vies import comparar_com_parecer, obter_ou_calcular
+except ImportError:
+    comparar_com_parecer = None
+    obter_ou_calcular = None
+
 
 
 def _html(bloco):
@@ -1264,6 +1272,33 @@ elif pagina == "Análise da Inteligência":
                 f'<p class="vies-valor">{valor_wdo}</p></div>',
                 unsafe_allow_html=True,
             )
+    # Placar determinístico (regras, sem IA) ao lado do viés declarado:
+    # a régua quantitativa para confrontar a opinião do modelo.
+    if obter_ou_calcular is not None:
+        try:
+            placar = obter_ou_calcular(dados)
+            cobertura_pct = round(100 * (placar.get("cobertura") or 0))
+            st.markdown(
+                f"**Placar determinístico** (pesos v{placar.get('versao_pesos', 1)}, "
+                f"cobertura {cobertura_pct}%): "
+                f"WIN **{placar.get('score_win', 0):+.0f}** ({placar.get('rotulo_win', '-')}) • "
+                f"WDO **{placar.get('score_wdo', 0):+.0f}** ({placar.get('rotulo_wdo', '-')})"
+            )
+            if comparar_com_parecer is not None:
+                comp = comparar_com_parecer(placar, parecer)
+                for ativo in ("win", "wdo"):
+                    info = comp.get(ativo) or {}
+                    rotulo = "WIN" if ativo == "win" else "WDO"
+                    if info.get("status") == "divergencia":
+                        st.warning(
+                            f"⚠️ Divergência no {rotulo}: placar {info.get('sinal_placar')} "
+                            f"({info.get('score'):+.0f}) x IA {info.get('sinal_ia')}."
+                        )
+                    elif info.get("status") == "convergencia":
+                        st.success(f"✅ Convergência no {rotulo}: placar e IA em {info.get('sinal_placar')}.")
+        except Exception:
+            pass  # placar é complementar; nunca derruba a página
+
     # Diagnóstico claro de falha de IA: consultar_gemini/consultar_ollama gravam
     # o erro como texto do parecer quando a chamada não levanta exceção.
     parecer_erro = bool(parecer) and ("Erro ao consultar" in parecer or parecer.startswith("[red]"))

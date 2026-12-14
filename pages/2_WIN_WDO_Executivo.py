@@ -79,6 +79,15 @@ from executivo_helpers import (
     status_pregao,
 )
 
+# Placar determinístico de viés (módulo puro, sem IA). Import tolerante
+# pelo mesmo motivo do chat: cache antigo no Streamlit Cloud não pode
+# derrubar a página.
+try:
+    from placar_vies import comparar_com_parecer, obter_ou_calcular
+except ImportError:
+    comparar_com_parecer = None
+    obter_ou_calcular = None
+
 BR_TZ = ZoneInfo("America/Sao_Paulo")
 COR_LARANJA = "#F97316"
 COR_AZUL = "#38BDF8"
@@ -124,6 +133,92 @@ def _fmt_num(valor, formato=",.2f", prefixo="", sufixo="", fallback="N/D"):
     except (TypeError, ValueError):
         return fallback
     return f"{prefixo}{format(n, formato)}{sufixo}"
+
+
+def _cor_score(score, ativo):
+    if score is None or -15 < score < 15:
+        return COR_CINZA
+    if ativo == "WIN":
+        return COR_VERDE if score > 0 else COR_VERMELHO
+    # WDO: dólar em alta = pressão (laranja); em baixa = alívio (azul).
+    return COR_LARANJA if score > 0 else COR_AZUL
+
+
+def _render_placar_vies(dados):
+    """Seção do placar determinístico: score, cobertura, porquê e IA x regras."""
+    if obter_ou_calcular is None:
+        st.caption("Placar determinístico indisponível: reinicie o app (reboot) para atualizar os módulos.")
+        return
+    try:
+        placar = obter_ou_calcular(dados)
+    except Exception:
+        logging.exception("Falha ao calcular placar de viés")
+        st.caption("Placar determinístico indisponível neste pano.")
+        return
+
+    _box_topo(
+        "PLACAR DETERMINÍSTICO DE VIÉS (REGRAS, SEM IA)",
+        f"Pesos v{placar.get('versao_pesos', 1)} • cobertura {round(100 * (placar.get('cobertura') or 0))}% "
+        f"({placar.get('ativos_presentes', 0)}/{placar.get('ativos_total', 0)} fatores) • "
+        "score de -100 (baixa forte) a +100 (alta forte)",
+    )
+    c_win, c_wdo, c_porque = st.columns([1, 1, 2], gap="small")
+    for col, ativo, chave_score, chave_rotulo in (
+        (c_win, "WIN", "score_win", "rotulo_win"),
+        (c_wdo, "WDO", "score_wdo", "rotulo_wdo"),
+    ):
+        score = placar.get(chave_score)
+        cor = _cor_score(score, ativo)
+        with col:
+            st.markdown(
+                _html(f"""
+                <div style="background:#0F172A;border:1px solid {cor};border-radius:10px;padding:12px;text-align:center;">
+                    <div style="font-size:11px;font-weight:700;color:#94A3B8;">{ativo}</div>
+                    <div style="font-size:38px;font-weight:900;color:{cor};line-height:1.1;">{score:+.0f}</div>
+                    <div style="font-size:12px;font-weight:700;color:#F8FAFC;">{html.escape(str(placar.get(chave_rotulo, '-')))}</div>
+                </div>
+                """),
+                unsafe_allow_html=True,
+            )
+    with c_porque:
+        contribs = placar.get("contribuicoes") or []
+        a_favor = [c for c in contribs if c["contribuicao_win"] > 0][:4]
+        contra = [c for c in contribs if c["contribuicao_win"] < 0][:4]
+        linhas = []
+        if a_favor:
+            linhas.append(
+                "**Empurrando o WIN p/ cima:** "
+                + ", ".join(
+                    f"{c['ativo']} ({c['contribuicao_win']:+.1f} pts, var. {c['variacao_percentual']:+.2f}%)"
+                    for c in a_favor
+                )
+            )
+        if contra:
+            linhas.append(
+                "**Puxando o WIN p/ baixo:** "
+                + ", ".join(
+                    f"{c['ativo']} ({c['contribuicao_win']:+.1f} pts, var. {c['variacao_percentual']:+.2f}%)"
+                    for c in contra
+                )
+            )
+        st.markdown("\n\n".join(linhas) if linhas else "_Sem contribuições neste pano._")
+
+    # Confronto com o viés declarado no parecer da IA.
+    if comparar_com_parecer is not None:
+        comp = comparar_com_parecer(placar, dados.get("parecer_analista_ia") or "")
+        for ativo in ("win", "wdo"):
+            info = comp.get(ativo) or {}
+            rotulo = "WIN" if ativo == "win" else "WDO"
+            if info.get("status") == "divergencia":
+                st.warning(
+                    f"⚠️ Divergência no {rotulo}: o placar aponta {info.get('sinal_placar')} "
+                    f"({info.get('score'):+.0f}) e a IA declarou {info.get('sinal_ia')}. "
+                    "Confira notícia/agenda ou dado defasado antes de operar."
+                )
+            elif info.get("status") == "convergencia":
+                st.success(
+                    f"✅ Convergência no {rotulo}: placar e IA apontam {info.get('sinal_placar')}."
+                )
 
 
 aplicar_css_executivo()
@@ -198,6 +293,8 @@ if pagina == "Visão Geral":
     for (rot, obj), col in zip(kpis, cols_k):
         with col:
             _render_kpi(rot, _fmt_num((obj or {}).get("ultimo_preco"), ",.2f"), (obj or {}).get("variacao_percentual"))
+
+    _render_placar_vies(dados)
 
     r1_1, r1_2, r1_3 = st.columns(3, gap="small")
     with r1_1:
