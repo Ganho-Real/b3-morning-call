@@ -51,6 +51,7 @@ if not st.session_state.get("autenticado", False):
     else:
         st.error("Acesso negado: nenhuma senha de acesso configurada. Defina SENHA_ACESSO (variável de ambiente, st.secrets ou config.json) para continuar.")
         st.stop()
+    st.stop()
 
 
 # --- Após o login: mecanismo de sair / voltar à escolha de página ---
