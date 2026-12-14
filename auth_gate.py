@@ -66,6 +66,29 @@ def _registrar_erro():
     return 0
 
 
+def _ocultar_navegacao():
+    """Esconde a sidebar na tela de senha.
+
+    Como o gate para a execução antes do st.navigation() do entrypoint,
+    o Streamlit mostra a navegação automática da pasta pages/ (incluindo
+    o item "app web", nome do arquivo principal). Na tela de login só a
+    senha deve aparecer; após autenticar, este CSS não é renderizado e a
+    sidebar volta ao normal.
+    """
+    st.markdown(
+        """
+        <style>
+        [data-testid="stSidebar"],
+        [data-testid="stSidebarCollapsedControl"],
+        [data-testid="collapsedControl"] {
+            display: none !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def exigir_senha(mostrar_sair=True):
     """Bloqueia a execução até o usuário autenticar; depois, libera.
 
@@ -87,6 +110,7 @@ def exigir_senha(mostrar_sair=True):
                 st.divider()
         return
 
+    _ocultar_navegacao()
     senha_real = _ler_senha_acesso()
     st.title("Morning Call B3")
     st.caption("Informe a senha de acesso para continuar.")
