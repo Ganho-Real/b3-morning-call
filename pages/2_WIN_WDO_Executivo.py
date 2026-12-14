@@ -30,6 +30,7 @@ from morning_call_ai import (
     obter_modelo_ollama,
     obter_prompt_analista,
     salvar_prompt_custom,
+    _render_chat_assistente,
 )
 
 try:

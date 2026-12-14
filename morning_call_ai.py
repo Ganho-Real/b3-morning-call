@@ -1,4 +1,5 @@
 import os
+import html
 import json
 import requests
 import feedparser
@@ -730,6 +731,37 @@ def carregar(caminho=None):
         return None, []
     alvo = Path(caminho) if caminho else arquivos[0]
     return json.loads(alvo.read_text(encoding="utf-8")), arquivos
+
+
+def _render_chat_assistente(dados, selecionado):
+    """Janelinha de assistente fixa na barra lateral para perguntas sobre o mercado."""
+    st.markdown("### 💬 Assistente de Mercado")
+    st.caption("Pergunte sobre qualquer cenário financeiro")
+    if not selecionado:
+        st.info("Selecione um pano de dados para usar o assistente.")
+        return
+    st.session_state.setdefault("w2_chat", {})
+    msgs = st.session_state["w2_chat"].setdefault(selecionado, [])
+
+    # Caixa com rolagem interna: as conversas sobem dentro dela sem empurrar a pagina.
+    partes = []
+    for m in msgs:
+        cls = "user" if m["role"] == "user" else "assistant"
+        texto = html.escape(m["conteudo"]).replace("\n", "<br>")
+        partes.append(f'<div class="chat-msg {cls}">{texto}</div>')
+    st.markdown(
+        f'<div class="chat-historico">{"".join(partes)}</div>',
+        unsafe_allow_html=True,
+    )
+
+    if pergunta := st.chat_input("Pergunte ao analista sobre o mercado..."):
+        try:
+            resp, _ = conversar_com_analista(pergunta, dados, msgs)
+            msgs.append({"role": "user", "conteudo": pergunta})
+            msgs.append({"role": "assistant", "conteudo": resp})
+            st.rerun()
+        except Exception as err:
+            st.error(f"Erro no chat: {err}")
 
 
 if __name__ == "__main__":
