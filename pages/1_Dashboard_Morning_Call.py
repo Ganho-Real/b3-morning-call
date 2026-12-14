@@ -25,6 +25,11 @@ import plotly.graph_objects as go
 import streamlit as st
 import yfinance as yf
 
+from auth_gate import exigir_senha
+
+# Gate também aqui: a URL direta desta página não pode contornar a senha.
+exigir_senha(mostrar_sair=False)
+
 from morning_call_ai import (
     HISTORICO_DIR,
     ATIVOS,

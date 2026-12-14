@@ -16,6 +16,11 @@ import plotly.graph_objects as go
 import requests
 import streamlit as st
 
+from auth_gate import exigir_senha
+
+# Gate também aqui: a URL direta desta página não pode contornar a senha.
+exigir_senha(mostrar_sair=False)
+
 from morning_call_ai import (
     CONFIG_PATH,
     DIAS_SEMANA,
