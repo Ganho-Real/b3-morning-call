@@ -66,19 +66,25 @@ def _registrar_erro():
     return 0
 
 
-def exigir_senha():
+def exigir_senha(mostrar_sair=True):
     """Bloqueia a execução até o usuário autenticar; depois, libera.
 
-    Se já estiver autenticado, mostra o botão de sair na sidebar e retorna.
-    Caso contrário, renderiza a tela de senha e chama st.stop(), ou seja,
-    nada do conteúdo protegido é montado antes do login.
+    Se já estiver autenticado, mostra o botão de sair na sidebar (salvo
+    mostrar_sair=False, usado pelas páginas internas para não duplicar o
+    botão do entrypoint) e retorna. Caso contrário, renderiza a tela de
+    senha e chama st.stop(), ou seja, nada do conteúdo protegido é
+    montado antes do login.
+
+    As páginas em pages/ também chamam esta função: sem isso, acessar a
+    URL direta da página contornaria o gate do entrypoint.
     """
     if st.session_state.get("autenticado", False):
-        with st.sidebar:
-            if st.button("Sair / Voltar à escolha de página", key="btn_sair_home"):
-                st.session_state["autenticado"] = False
-                st.rerun()
-            st.divider()
+        if mostrar_sair:
+            with st.sidebar:
+                if st.button("Sair / Voltar à escolha de página", key="btn_sair_home"):
+                    st.session_state["autenticado"] = False
+                    st.rerun()
+                st.divider()
         return
 
     senha_real = _ler_senha_acesso()
