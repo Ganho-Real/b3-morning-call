@@ -30,8 +30,17 @@ from morning_call_ai import (
     obter_modelo_ollama,
     obter_prompt_analista,
     salvar_prompt_custom,
-    _render_chat_assistente,
 )
+
+# Import tolerante: _render_chat_assistente entrou no morning_call_ai no
+# mesmo commit que passou a importa-lo aqui. Se o Streamlit Cloud estiver
+# com o modulo antigo em cache (sem reboot), o import direto derruba a
+# pagina inteira com ImportError; assim, so o chat fica indisponivel.
+try:
+    from morning_call_ai import _render_chat_assistente
+except ImportError:
+    def _render_chat_assistente(dados, selecionado):
+        st.caption("Assistente indisponível: reinicie o app (reboot) para atualizar os módulos.")
 
 try:
     from ag_cal_eco import (
@@ -44,6 +53,26 @@ except ImportError as exc:
     st.error("Erro ao importar ag_cal_eco.")
     st.exception(exc)
     st.stop()
+
+# Funcoes de renderizacao e dados da pagina executiva. Elas viviam so no
+# app_web2.py, que nao pode ser importado (executa a UI inteira ao importar);
+# por isso foram extraidas para executivo_helpers.py, na raiz do projeto.
+from executivo_helpers import (
+    _box_topo,
+    _fig_box1_win_wdo,
+    _fig_box2_b3_barras,
+    _gerar_audio,
+    _render_barra_criptos,
+    _render_box3_sentimento,
+    _render_box4_mundo_em_alta,
+    _render_box5_vetores_macro,
+    _render_box6_alertas,
+    _render_kpi,
+    achar,
+    aplicar_css_executivo,
+    limpar_estrelas,
+    status_pregao,
+)
 
 BR_TZ = ZoneInfo("America/Sao_Paulo")
 COR_LARANJA = "#F97316"
@@ -91,6 +120,8 @@ def _fmt_num(valor, formato=",.2f", prefixo="", sufixo="", fallback="N/D"):
         return fallback
     return f"{prefixo}{format(n, formato)}{sufixo}"
 
+
+aplicar_css_executivo()
 
 dados, arquivos = carregar()
 
