@@ -40,6 +40,7 @@ from morning_call_ai import (
     detectar_modelo_ollama,
     executar as executar_morning_call,
 )
+from config_segura import mesclar_e_salvar_config
 
 console = Console()
 CONFIG_PATH = BASE_DIR / "config.json"
@@ -55,9 +56,12 @@ def carregar_config():
 
 
 def salvar_config(config):
-    CONFIG_PATH.write_text(
-        json.dumps(config, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
+    """Grava a configuração com merge e SEM segredos (ver config_segura.py).
+
+    Chaves de API/senhas nunca são persistidas no config.json; para uso
+    local, defina a variável de ambiente GEMINI_API_KEY.
+    """
+    mesclar_e_salvar_config(CONFIG_PATH, config)
 
 
 def listar_modelos_ollama():
@@ -174,7 +178,9 @@ def abrir_dashboard_web():
 def configurar_gemini():
     """Lê a chave API do config.json (ou pede se não houver), lista modelos disponíveis e deixa o usuário escolher qual usar."""
     cfg = carregar_config()
-    api_key = cfg.get("gemini_api_key")
+    # A chave não é mais gravada em disco: vem da variável de ambiente
+    # (ou é pedida na hora, só para listar os modelos).
+    api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("gemini_api_key")
 
     if not api_key:
         api_key = getpass.getpass("Chave API do Google Gemini: ")
@@ -210,11 +216,16 @@ def configurar_gemini():
     try:
         idx = int(escolha) - 1
         if 0 <= idx < len(modelos):
-            cfg["gemini_api_key"] = api_key
+            # Só modelo/provedor são persistidos; a chave nunca vai ao disco.
             cfg["modelo_gemini"] = modelos[idx]
             cfg["provedor_ia"] = "gemini"
             salvar_config(cfg)
             console.print(f"[green]Modelo salvo: {modelos[idx]}[/green]")
+            console.print(
+                "[yellow]A chave do Gemini nao foi gravada em disco. "
+                "Defina a variavel de ambiente GEMINI_API_KEY para o "
+                "Morning Call usa-la.[/yellow]"
+            )
         else:
             console.print("[red]Opção inválida.[/red]")
     except ValueError:

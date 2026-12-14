@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 import ag_cal_eco
 from ag_cal_eco import carregar_fontes_noticias, rastrear_noticias_mercado
+from config_segura import mesclar_e_salvar_config
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
@@ -82,14 +83,16 @@ def obter_prompt_analista():
 
 
 def salvar_prompt_custom(texto):
-    """Grava prompt_analista_custom no config.json e no st.session_state."""
-    try:
-        cfg = carregar_config()
-        cfg["prompt_analista_custom"] = texto
-        CONFIG_PATH.write_text(
-            json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8"
-        )
-    except Exception:
+    """Grava prompt_analista_custom no config.json e no st.session_state.
+
+    Segurança: grava SOMENTE o prompt, com merge sobre o que já está no
+    arquivo. Nunca persiste o dict de carregar_config(), que pode conter a
+    chave do Gemini vinda de st.secrets/variável de ambiente — segredo não
+    vai para o disco (ver config_segura.py).
+    """
+    if not mesclar_e_salvar_config(
+        CONFIG_PATH, {"prompt_analista_custom": texto}
+    ):
         return False
     if _HAS_STREAMLIT:
         try:
