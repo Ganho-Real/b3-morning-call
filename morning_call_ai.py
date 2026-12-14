@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 import ag_cal_eco
 from ag_cal_eco import carregar_fontes_noticias, rastrear_noticias_mercado
 from config_segura import mesclar_e_salvar_config
+from placar_vies import calcular_placar, resumo_textual as resumo_placar_vies
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
@@ -565,6 +566,15 @@ def executar():
     noticias = rastrear_noticias_mercado(fontes_salvas)
     payload_mercado["noticias_rastreadas"] = noticias
 
+    # Placar determinístico de viés (regras fixas, sem IA): calculado das
+    # cotações já coletadas, gravado no pano e resumido para o LLM
+    # confrontar com a leitura dele. Falha aqui nunca derruba a coleta.
+    try:
+        payload_mercado["placar_vies"] = calcular_placar(payload_mercado)
+    except Exception as e:
+        payload_mercado["placar_vies"] = None
+        payload_mercado["placar_vies_erro"] = str(e)
+
     # Seleciona o provedor de IA: Gemini (prioritario) ou Ollama (fallback)
     cfg = carregar_config()
     provedor_ia = cfg.get("provedor_ia")
@@ -595,6 +605,7 @@ def executar():
             "resumo_noticias_win_wdo": resumo_noticias_win_wdo(
                 payload_mercado["noticias_rastreadas"], agenda
             ),
+            "placar_vies_resumo": resumo_placar_vies(payload_mercado.get("placar_vies")),
             "parecer_analista_ia": None,
         }
         with console.status("[bold yellow]Analisando cenario com Google Gemini...[/bold yellow]", spinner="dots"):
@@ -628,6 +639,7 @@ def executar():
             "resumo_noticias_win_wdo": resumo_noticias_win_wdo(
                 payload_mercado["noticias_rastreadas"], agenda
             ),
+            "placar_vies_resumo": resumo_placar_vies(payload_mercado.get("placar_vies")),
             "parecer_analista_ia": None,
         }
         with console.status(f"[bold yellow]Analisando cenario com modelo local: {modelo_detectado}...[/bold yellow]", spinner="dots"):
