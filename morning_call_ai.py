@@ -599,10 +599,34 @@ def contexto_b3():
             }
         except Exception:
             watchlist[simbolo] = None
+    # USD/BRL spot (cambio, negocia quase 24h em dia util): referencia do
+    # dolar enquanto a B3 esta fechada. AwesomeAPI primeiro, Yahoo depois.
+    usd_brl = None
+    try:
+        resp = requests.get(
+            "https://economia.awesomeapi.com.br/json/last/USD-BRL",
+            headers={"User-Agent": "Mozilla/5.0"}, timeout=4,
+        )
+        resp.raise_for_status()
+        q = resp.json()["USDBRL"]
+        usd_brl = {
+            "ultimo_preco": float(q["bid"]),
+            "variacao_percentual": float(q["pctChange"]),
+            "fonte": "AwesomeAPI, cambio spot",
+        }
+    except Exception:
+        preco, var = _buscar_yahoo_chart("BRL=X")
+        if preco is not None:
+            usd_brl = {
+                "ultimo_preco": preco,
+                "variacao_percentual": var,
+                "fonte": "Yahoo, cambio spot",
+            }
     venc_win = _vencimento_win(hoje)
     venc_wdo = _vencimento_wdo(hoje)
     return {
         "watchlist_b3": watchlist,
+        "usd_brl": usd_brl,
         "vencimento_win": venc_win.isoformat() if venc_win else None,
         "dias_para_vencimento_win": (venc_win - hoje).days if venc_win else None,
         "vencimento_wdo": venc_wdo.isoformat() if venc_wdo else None,
