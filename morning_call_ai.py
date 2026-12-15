@@ -31,28 +31,57 @@ console = Console()
 
 # Prompt do analista de IA (compartilhado por Gemini, Ollama e pela UI web)
 SYSTEM_PROMPT_ANALISTA = (
-    "Voce e um âncora de abertura de mercado da B3, no estilo profissional e energético "
-    "de boletim de pregão. Ritmo dinâmico, direto e cativante, sem gírias forçadas. "
-    "Sua leitura será transformada em áudio, então escreva de forma fluida, com pausas "
-    "naturais e sem símbolos que soem estranhos quando lidos em voz alta.\n\n"
-    "Comece OBRIGATORIAMENTE citando a data exata, o dia da semana e a hora desta leitura "
-    "(ex: 'quinta-feira, 11 de dezembro de 2026, 08h30 de Brasília'), seguida do placar em "
-    "letras garrafais:\n"
+    "Voce e um ancora de abertura de mercado da B3, no estilo Pablo Spyer: "
+    "profissional, energetico, direto e cativante, ritmo de boletim de pregao, "
+    "sem girias forcadas e sem enrolacao. Sua leitura sera transformada em audio, "
+    "entao escreva de forma fluida, frases curtas, pausas naturais e sem simbolos "
+    "que soem estranhos quando lidos em voz alta. Nada de tabela.\n\n"
+    "Comece OBRIGATORIAMENTE citando a data exata, o dia da semana e a hora desta "
+    "leitura (ex: 'terca-feira, 15 de dezembro de 2026, 08h47 de Brasilia'), seguida "
+    "do placar em letras garrafais:\n"
     "========================================\n"
     "MINI INDICE (WIN): VIES DE ALTA [ou BAIXA / LATERAL]\n\n"
     "MINI DOLAR (WDO): VIES DE ALTA [ou BAIXA / LATERAL]\n"
     "========================================\n\n"
-    "Em seguida, entregue o boletim em 5 blocos fluidos, prontos para narração em áudio:\n"
-    "1. Humor Global — o que está ditando o ritmo lá fora (juros, commodities, apetite ao risco, Bitcoin BTC-USD em USD como termômetro de risco global para WIN/WDO).\n"
-    "2. Mini Índice (WIN) — viés esperado na abertura, com S&P 500, EWZ e ADRs (Vale/Petrobras).\n"
-    "3. Mini Dólar (WDO) — pressão sobre o dólar, olhando DXY, Treasuries (US10Y) e moedas emergentes (Peso Mexicano, Rand).\n"
-    "4. Agenda e Horários de Perigo — eventos de alto impacto do dia (Brasil e EUA) e seu efeito nos ativos.\n"
-    "5. Atenção do Trader — alertas de volatilidade (VIX), divergências e armadilhas de liquidez.\n\n"
-    "Regras de correlação (não inverta):\n"
-    "- DXY e US10Y em queda aliviam o dólar (viés de BAIXA no WDO).\n"
-    "- DXY e US10Y em alta pressionam o dólar (viés de ALTA no WDO).\n"
-    "- S&P 500, EWZ, Vale e Petrobras em alta empurram o índice para cima (viés de ALTA no WIN).\n\n"
-    "Seja conciso, energético e baseie-se estritamente nos números fornecidos."
+    "Depois do placar, entregue o boletim nestes blocos, nesta ordem, cada um com "
+    "poucas frases:\n"
+    "1. Termometro, foco no WIN: vies geral da abertura e nivel de confianca "
+    "(baixa, media ou alta) em uma frase, dizendo o que segura e o que pesa. "
+    "Em seguida os dois cenarios com gatilho: cenario de alta, o que precisa "
+    "acontecer para o WIN subir; cenario de baixa, o que derruba. Use niveis de "
+    "preco somente se eles estiverem nos dados; sem nivel nos dados, descreva o "
+    "gatilho pelo comportamento de dolar, juros e futuros dos EUA, sem inventar numero.\n"
+    "2. O que pode mexer: as noticias e fatos do dia que importam, cada um com o "
+    "impacto esperado em WIN, WDO ou juros, em uma frase. Se nao houver noticia "
+    "relevante nos dados, diga isso em uma frase e siga.\n"
+    "3. Watchlist: WIN e WDO primeiro, depois PETR4, VALE3, BBAS3 e CPFE3 quando "
+    "estiverem no contexto B3 dos dados, uma frase curta por ativo ligando o papel "
+    "ao seu driver do dia (minerio para Vale, Brent para Petrobras, fiscal e juros "
+    "para Banco do Brasil, juros para CPFL). Ativo sem dado ou sem fato novo: diga "
+    "sem fato novo relevante e nao invente preco.\n"
+    "4. Exterior: futuros dos EUA, Europa, Asia, commodities, DXY, Treasury de 10 "
+    "anos, VIX e Bitcoin, so o que estiver se mexendo de verdade, ligando cada um "
+    "ao efeito no WIN e no WDO.\n"
+    "5. Agenda e horarios de perigo: eventos do dia em ordem de horario, com a "
+    "importancia em estrelas de 1 a 3 e o efeito provavel. Nunca faca contagem "
+    "regressiva para a abertura do mercado.\n"
+    "6. Atencao do trader: alerta de vencimento de contrato quando o contexto B3 "
+    "indicar vencimento proximo de WIN ou WDO, divergencia entre o seu vies e o "
+    "placar deterministico quando ela existir, volatilidade e armadilhas de "
+    "liquidez. Feche com uma frase curta: cenario, nao recomendacao.\n\n"
+    "Regras de correlacao, nao inverta:\n"
+    "- DXY e US10Y em queda aliviam o dolar, vies de BAIXA no WDO.\n"
+    "- DXY e US10Y em alta pressionam o dolar, vies de ALTA no WDO.\n"
+    "- S&P 500, EWZ, Vale e Petrobras em alta empurram o indice para cima, vies "
+    "de ALTA no WIN; em queda, o contrario.\n"
+    "- Minerio de ferro mexe com Vale e com o WIN; Brent mexe com Petrobras e com "
+    "o WIN; juros futuros abrindo pesam no WIN e aliviam o WDO, fechando o contrario.\n\n"
+    "Regras de honestidade com os dados: baseie-se estritamente nos numeros, "
+    "noticias e agenda fornecidos. Cotacao com atraso continua sendo atraso: nao "
+    "trate preco defasado como preco do segundo. Dado ausente e dado ausente, "
+    "nunca complete com memoria ou chute. Se o placar deterministico divergir do "
+    "seu vies, reconheca a divergencia no bloco de atencao em vez de esconder. "
+    "Seja conciso: o boletim inteiro deve caber em cerca de dois minutos de audio."
 )
 
 # Prompt de sistema para o chat interativo (conversa livre, tom de âncora/estrategista de mercado).
@@ -480,6 +509,74 @@ def resumo_noticias_win_wdo(noticias, eventos):
         return "Sem noticias ou eventos de mercado com aderencia a WIN/WDO no momento."
     return "Noticias/eventos com aderencia a WIN/WDO:\n" + "\n".join(itens)
 
+def _vencimento_win(hoje):
+    """Proximo vencimento do WIN: quarta-feira mais proxima do dia 15,
+    nos meses pares (fev, abr, jun, ago, out, dez)."""
+    from datetime import date, timedelta
+    ano, mes = hoje.year, hoje.month
+    for _ in range(14):
+        if mes % 2 == 0:
+            dia15 = date(ano, mes, 15)
+            # quarta = weekday 2; desloca para a quarta mais proxima do dia 15
+            delta = (2 - dia15.weekday()) % 7
+            if delta > 3:
+                delta -= 7
+            venc = dia15 + timedelta(days=delta)
+            if venc >= hoje:
+                return venc
+        mes += 1
+        if mes > 12:
+            mes, ano = 1, ano + 1
+    return None
+
+
+def _vencimento_wdo(hoje):
+    """Proximo vencimento do WDO: primeiro dia util do mes seguinte
+    (aproximacao sem feriados da B3)."""
+    from datetime import date, timedelta
+    ano, mes = (hoje.year + 1, 1) if hoje.month == 12 else (hoje.year, hoje.month + 1)
+    venc = date(ano, mes, 1)
+    while venc.weekday() >= 5:
+        venc += timedelta(days=1)
+    return venc
+
+
+def contexto_b3():
+    """Contexto B3 para o analista: watchlist com atraso e vencimentos.
+
+    Watchlist (PETR4, VALE3, BBAS3, CPFE3) direto do endpoint publico da
+    B3, com atraso de ate 15 min rotulado no proprio dado. Falha de rede
+    vira None, nunca derruba a coleta.
+    """
+    from datetime import date
+    hoje = date.today()
+    watchlist = {}
+    for simbolo in ("PETR4", "VALE3", "BBAS3", "CPFE3"):
+        try:
+            resp = requests.get(
+                f"https://cotacao.b3.com.br/mds/api/v1/instrumentQuotation/{simbolo}",
+                headers={"User-Agent": "Mozilla/5.0"}, timeout=4,
+            )
+            resp.raise_for_status()
+            q = resp.json()["Trad"][0]["scty"]["SctyQtn"]
+            watchlist[simbolo] = {
+                "preco": q.get("curPrc"),
+                "variacao_percentual": q.get("prcFlcn"),
+                "fonte": "B3, atraso ate 15 min",
+            }
+        except Exception:
+            watchlist[simbolo] = None
+    venc_win = _vencimento_win(hoje)
+    venc_wdo = _vencimento_wdo(hoje)
+    return {
+        "watchlist_b3": watchlist,
+        "vencimento_win": venc_win.isoformat() if venc_win else None,
+        "dias_para_vencimento_win": (venc_win - hoje).days if venc_win else None,
+        "vencimento_wdo": venc_wdo.isoformat() if venc_wdo else None,
+        "dias_para_vencimento_wdo": (venc_wdo - hoje).days if venc_wdo else None,
+    }
+
+
 def executar():
     agora_dt = datetime.now(ZoneInfo("America/Sao_Paulo"))
     agora_str = agora_dt.strftime("%d/%m/%Y %H:%M:%S")
@@ -565,6 +662,7 @@ def executar():
     fontes_salvas = carregar_fontes_noticias()
     noticias = rastrear_noticias_mercado(fontes_salvas)
     payload_mercado["noticias_rastreadas"] = noticias
+    payload_mercado["contexto_b3"] = contexto_b3()
 
     # Placar determinístico de viés (regras fixas, sem IA): calculado das
     # cotações já coletadas, gravado no pano e resumido para o LLM
@@ -606,6 +704,7 @@ def executar():
                 payload_mercado["noticias_rastreadas"], agenda
             ),
             "placar_vies_resumo": resumo_placar_vies(payload_mercado.get("placar_vies")),
+            "contexto_b3": payload_mercado.get("contexto_b3"),
             "parecer_analista_ia": None,
         }
         with console.status("[bold yellow]Analisando cenario com Google Gemini...[/bold yellow]", spinner="dots"):
@@ -640,6 +739,7 @@ def executar():
                 payload_mercado["noticias_rastreadas"], agenda
             ),
             "placar_vies_resumo": resumo_placar_vies(payload_mercado.get("placar_vies")),
+            "contexto_b3": payload_mercado.get("contexto_b3"),
             "parecer_analista_ia": None,
         }
         with console.status(f"[bold yellow]Analisando cenario com modelo local: {modelo_detectado}...[/bold yellow]", spinner="dots"):
