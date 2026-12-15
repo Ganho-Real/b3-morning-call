@@ -414,15 +414,34 @@ elif pagina in ("Análise do Gemini", "🔴 Análise do Gemini"):
         return f"{cotacao['simbolo']} {preco} pts (B3, atraso até 15 min)"
 
     cot_win, cot_wdo = ao_vivo.get("win"), ao_vivo.get("wdo")
+
+    # Sem parecer da IA (ex.: Gemini indisponível), o viés dos cards vem do
+    # placar determinístico em vez de cair no "N/D" mesmo com preço da B3.
+    vies_win, vies_wdo = _valor_vies(win), _valor_vies(wdo)
+    if "N/D" in (vies_win, vies_wdo) and obter_ou_calcular is not None:
+        try:
+            placar_fb = obter_ou_calcular(dados) or {}
+        except Exception:
+            logging.exception("Falha ao calcular placar para fallback dos cards")
+            placar_fb = {}
+        if vies_win == "N/D" and placar_fb.get("rotulo_win"):
+            vies_win = f"{placar_fb['rotulo_win']} (placar)"
+        if vies_wdo == "N/D" and placar_fb.get("rotulo_wdo"):
+            vies_wdo = f"{placar_fb['rotulo_wdo']} (placar)"
+    if vies_win == "N/D":
+        vies_win = "Sem viés (IA indisponível)"
+    if vies_wdo == "N/D":
+        vies_wdo = "Sem viés (IA indisponível)"
+
     c1, c2 = st.columns(2)
     with c1:
         _render_kpi(
-            "MINI ÍNDICE (WIN)", _valor_vies(win),
+            "MINI ÍNDICE (WIN)", vies_win,
             (cot_win or {}).get("variacao_percentual"), _detalhe(cot_win, 0),
         )
     with c2:
         _render_kpi(
-            "MINI DÓLAR (WDO)", _valor_vies(wdo),
+            "MINI DÓLAR (WDO)", vies_wdo,
             (cot_wdo or {}).get("variacao_percentual"), _detalhe(cot_wdo, 1),
         )
 
@@ -438,7 +457,17 @@ elif pagina in ("Análise do Gemini", "🔴 Análise do Gemini"):
         "", corpo, count=1,
     )
     corpo = re.sub(r"^={5,}\s*", "", corpo, flags=re.M).strip()
-    st.markdown(corpo or "_Sem parecer disponível._")
+    if "Erro ao consultar" in corpo:
+        # IA fora do ar: aviso limpo + placar determinístico sozinho,
+        # sem despejar o erro cru na tela.
+        st.warning(
+            "Análise da IA indisponível neste pano (Gemini fora do ar ou "
+            "sobrecarregado). Os preços e o placar determinístico abaixo "
+            "seguem válidos — tente gerar o pano novamente em alguns minutos."
+        )
+        _render_placar_vies(dados)
+    else:
+        st.markdown(corpo or "_Sem parecer disponível._")
 
     cv, cp, cb = st.columns([1, 1, 1])
     with cv:
