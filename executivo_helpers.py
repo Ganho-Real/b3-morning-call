@@ -370,6 +370,27 @@ def buscar_win_wdo_b3():
     return saida
 
 
+def render_rodape_atrasos():
+    """Rodape com a fonte e o atraso de cada grupo de ativos do dashboard.
+
+    Dado gratuito de bolsa quase sempre tem delay (a bolsa vende o tempo
+    real); o rodape deixa isso explicito para ninguem operar no tick
+    achando que o numero e do segundo atual.
+    """
+    st.divider()
+    st.caption(
+        "Fontes e atrasos das cotações — WIN/WDO e Ibovespa: B3, atraso até 15 min • "
+        "Futuros EUA (S&P, Nasdaq, Russell): Yahoo/CME, 10 min • VIX: Yahoo/Cboe, 15 min • "
+        "WTI e Ouro: Yahoo/NYMEX-COMEX, 30 min • Brent: Yahoo/ICE, 10–30 min • "
+        "Ásia e Europa (Nikkei, Xangai, DAX, FTSE, Euro Stoxx, Hang Seng): Yahoo, 15–30 min • "
+        "ADRs Vale/Petrobras e EWZ (NYSE): Yahoo, tempo real no pregão americano "
+        "(fora dele, vale o fechamento anterior) • Câmbio (USD/MXN, USD/ZAR, USD/BRL): "
+        "tempo real • Cripto (BTC, ETH, SOL, BNB): Binance, tempo real. "
+        "Os valores do pano são uma foto do momento da coleta; só os cards ao vivo "
+        "e a barra de criptos se atualizam sozinhos. Não use para execução de ordens."
+    )
+
+
 def achar(dados, nome):
     for mapa in (dados or {}).get("cotacoes", {}).values():
         if nome in mapa:
