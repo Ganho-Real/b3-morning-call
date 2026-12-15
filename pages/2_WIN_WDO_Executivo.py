@@ -371,23 +371,65 @@ elif pagina == "Drivers WIN & Ranking":
 
 elif pagina == "Rastreador Econômico":
     st.subheader(f"Rastreador Econômico — {data_por_extenso(datetime.now(BR_TZ))}")
+    st.caption(
+        "Calendário do dia filtrado pelo que tem relação com a B3: Brasil, EUA, "
+        "China, zona do euro, Reino Unido e Japão, com importância de 2 a 3 "
+        "estrelas ou relevância alta para WIN/WDO. Evento de outro país só "
+        "aparece se puder mexer com dólar, juros, commodities ou fluxo pra cá."
+    )
     agenda = dados.get("agenda_economica") or []
-    if agenda:
+    mostrar_todos = st.toggle("Mostrar todos os eventos do pano", value=False, key="w2_agenda_todos")
+    _moedas_b3 = {"BRL", "USD", "CNY", "EUR", "GBP", "JPY"}
+    _paises = {
+        "BRL": "Brasil", "USD": "EUA", "CNY": "China",
+        "EUR": "Zona do euro", "GBP": "Reino Unido", "JPY": "Japão",
+    }
+
+    def _relevante_b3(e):
+        estrelas = limpar_estrelas(e.get("estrelas", ""))
+        return (e.get("moeda") in _moedas_b3 and len(estrelas) >= 2) or int(e.get("score_win_wdo") or 0) >= 3
+
+    agenda_exibida = agenda if mostrar_todos else [e for e in agenda if _relevante_b3(e)]
+    agenda_exibida = sorted(agenda_exibida, key=lambda e: e.get("horario", ""))
+    if agenda_exibida:
         st.dataframe(
             [
                 {
                     "Hora": e.get("horario", ""),
-                    "Moeda": e.get("moeda", ""),
+                    "País": _paises.get(e.get("moeda", ""), e.get("moeda", "")),
                     "Evento": e.get("evento", ""),
                     "Importância": limpar_estrelas(e.get("estrelas", "")),
+                    "Atual": e.get("actual", "-"),
                     "Projeção": e.get("forecast", ""),
                     "Anterior": e.get("previous", ""),
-                    "Score": int(e.get("score_win_wdo") or 0),
+                    "Relevância WIN/WDO": int(e.get("score_win_wdo") or 0),
                 }
-                for e in agenda
+                for e in agenda_exibida
             ],
             width="stretch", hide_index=True,
         )
+        st.caption(
+            f"{len(agenda_exibida)} de {len(agenda)} eventos do pano. "
+            "Fontes da coleta: Forex Factory, TradingView e RSS brasileiro."
+        )
+    elif agenda:
+        st.info("Nenhum evento relevante para a B3 neste pano. Ligue o filtro acima para ver todos.")
+    else:
+        st.info("Sem agenda neste pano. Gere um pano novo para coletar o calendário do dia.")
+
+    # Widget oficial e gratuito do Investing.com (sem API publica; o widget
+    # e o caminho oferecido por eles, com credito). Paises: Brasil, EUA,
+    # China, zona do euro, Reino Unido e Japao.
+    st.markdown("**Calendário Investing.com (ao vivo)**")
+    st.components.v1.iframe(
+        "https://sslecal2.investing.com/?columns=exc_flags,exc_currency,"
+        "exc_importance,exc_actual,exc_forecast,exc_previous"
+        "&features=datepicker,timezone&countries=32,5,37,72,4,35"
+        "&calType=day&timeZone=12&lang=12",
+        height=520,
+        scrolling=True,
+    )
+    st.caption("Calendário Econômico fornecido por Investing.com Brasil.")
     col_u, col_b = st.columns([4, 1])
     with col_u:
         nova_url = st.text_input("Adicionar URL/RSS", key="w2_url")
