@@ -408,7 +408,7 @@ elif pagina in ("Análise do Gemini", "🔴 Análise do Gemini"):
         if not cotacao:
             return ""
         preco = f"{cotacao['ultimo_preco']:,.{casas}f}".replace(",", "X").replace(".", ",").replace("X", ".")
-        return f"{cotacao['simbolo']} {preco} pts (B3)"
+        return f"{cotacao['simbolo']} {preco} pts (B3, atraso até 15 min)"
 
     cot_win, cot_wdo = ao_vivo.get("win"), ao_vivo.get("wdo")
     c1, c2 = st.columns(2)
