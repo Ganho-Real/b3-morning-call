@@ -336,6 +336,7 @@ def buscar_forex_factory():
                                                 item.get("impact")),
             "forecast": item.get("forecast") or "-",
             "previous": item.get("previous") or "-",
+            "actual": item.get("actual") or "-",
             "fonte": fonte,
         }
         _marcar_evento(ev)
@@ -382,6 +383,7 @@ def buscar_tradingview():
                                                     item.get("impact")),
                 "forecast": item.get("forecast") or item.get("previsao") or "-",
                 "previous": item.get("previous") or item.get("anterior") or "-",
+                "actual": item.get("actual") or item.get("atual") or "-",
                 "fonte": fonte,
             }
             _marcar_evento(ev)
@@ -650,6 +652,8 @@ def para_formato_legado(eventos):
             "moeda": ev["moeda"],
             "fonte": ev["fonte"],
             "importancia": ev["importancia"],
+            "actual": ev.get("actual", "-"),
+            "score_win_wdo": ev.get("score_win_wdo", 0),
             "categorias": ev.get("categorias", []),
             "palavras_chave": ev.get("palavras_chave", {}),
         })
