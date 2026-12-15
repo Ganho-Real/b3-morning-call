@@ -82,10 +82,13 @@ from executivo_helpers import (
 # Import tolerante: se o Streamlit Cloud estiver com o executivo_helpers
 # antigo em cache, so os valores ao vivo somem; a pagina nao cai.
 try:
-    from executivo_helpers import buscar_win_wdo_b3
+    from executivo_helpers import buscar_win_wdo_b3, render_rodape_atrasos
 except ImportError:
     def buscar_win_wdo_b3():
         return {}
+
+    def render_rodape_atrasos():
+        pass
 
 # Placar determinístico de viés (módulo puro, sem IA). Import tolerante
 # pelo mesmo motivo do chat: cache antigo no Streamlit Cloud não pode
@@ -499,3 +502,4 @@ elif pagina == "Histórico":
         st.info("Nenhum pano salvo.")
 
 _render_barra_criptos()
+render_rodape_atrasos()

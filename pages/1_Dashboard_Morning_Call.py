@@ -78,6 +78,13 @@ except ImportError:
     comparar_com_parecer = None
     obter_ou_calcular = None
 
+# Rodape de fontes/atrasos. Import tolerante pelo mesmo motivo do placar.
+try:
+    from executivo_helpers import render_rodape_atrasos
+except ImportError:
+    def render_rodape_atrasos():
+        pass
+
 
 
 def _html(bloco):
@@ -1501,3 +1508,5 @@ elif pagina == "Histórico":
         )
     else:
         st.info("Nenhum pano salvo ainda.")
+
+render_rodape_atrasos()
