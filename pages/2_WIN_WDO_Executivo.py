@@ -79,6 +79,14 @@ from executivo_helpers import (
     status_pregao,
 )
 
+# Import tolerante: se o Streamlit Cloud estiver com o executivo_helpers
+# antigo em cache, so os valores ao vivo somem; a pagina nao cai.
+try:
+    from executivo_helpers import buscar_win_wdo_b3
+except ImportError:
+    def buscar_win_wdo_b3():
+        return {}
+
 # Placar determinístico de viés (módulo puro, sem IA). Import tolerante
 # pelo mesmo motivo do chat: cache antigo no Streamlit Cloud não pode
 # derrubar a página.
@@ -389,11 +397,31 @@ elif pagina in ("Análise do Gemini", "🔴 Análise do Gemini"):
     # tambem, senao nunca casa e os cards caem no "N/D".
     win = next((l for l in parecer.splitlines() if "mini indice" in _normalizar(l)), None)
     wdo = next((l for l in parecer.splitlines() if "mini dolar" in _normalizar(l)), None)
+    # Valores ao vivo direto da B3 (contrato vigente, maior volume).
+    ao_vivo = {}
+    try:
+        ao_vivo = buscar_win_wdo_b3() or {}
+    except Exception:
+        logging.exception("Falha ao buscar WIN/WDO na B3")
+
+    def _detalhe(cotacao, casas):
+        if not cotacao:
+            return ""
+        preco = f"{cotacao['ultimo_preco']:,.{casas}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        return f"{cotacao['simbolo']} {preco} pts (B3)"
+
+    cot_win, cot_wdo = ao_vivo.get("win"), ao_vivo.get("wdo")
     c1, c2 = st.columns(2)
     with c1:
-        _render_kpi("MINI ÍNDICE (WIN)", _valor_vies(win), None)
+        _render_kpi(
+            "MINI ÍNDICE (WIN)", _valor_vies(win),
+            (cot_win or {}).get("variacao_percentual"), _detalhe(cot_win, 0),
+        )
     with c2:
-        _render_kpi("MINI DÓLAR (WDO)", _valor_vies(wdo), None)
+        _render_kpi(
+            "MINI DÓLAR (WDO)", _valor_vies(wdo),
+            (cot_wdo or {}).get("variacao_percentual"), _detalhe(cot_wdo, 1),
+        )
 
     corpo = parecer
     # Remove so o prefixo do vies de cada linha, preservando o texto que a
