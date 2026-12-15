@@ -303,18 +303,29 @@ st.markdown(
 )
 
 if pagina == "Visão Geral":
+    _ctx_b3 = dados.get("contexto_b3") or {}
+    _usd_brl = _ctx_b3.get("usd_brl")
     kpis = [
-        ("IBOV / WIN", achar(dados, "IBOV / WIN") or achar(dados, "EWZ (ETF Brasil EUA)")),
-        ("Dólar / WDO", achar(dados, "Dólar vs Peso Mexicano") or achar(dados, "Índice DXY (Dólar Global)")),
+        ("EWZ (Brasil na NYSE)", achar(dados, "EWZ (ETF Brasil EUA)")),
+        ("USD/BRL (câmbio)", _usd_brl or achar(dados, "Dólar vs Peso Mexicano")),
         ("S&P 500 Futuro", achar(dados, "S&P 500 Futuro")),
         ("US 10Y (Treasury EUA)", achar(dados, "US 10Y (Treasury EUA)")),
         ("Índice DXY (Dólar Global)", achar(dados, "Índice DXY (Dólar Global)")),
         ("Petróleo Brent", achar(dados, "Petróleo Brent")),
     ]
+    _detalhes_kpi = {
+        "EWZ (Brasil na NYSE)": "preço em US$",
+        "USD/BRL (câmbio)": "spot, quase 24h" if _usd_brl else "USD/MXN (pano antigo)",
+    }
     cols_k = st.columns(6, gap="small")
     for (rot, obj), col in zip(kpis, cols_k):
         with col:
-            _render_kpi(rot, _fmt_num((obj or {}).get("ultimo_preco"), ",.2f"), (obj or {}).get("variacao_percentual"))
+            _render_kpi(
+                rot,
+                _fmt_num((obj or {}).get("ultimo_preco"), ",.2f"),
+                (obj or {}).get("variacao_percentual"),
+                detalhe=_detalhes_kpi.get(rot, ""),
+            )
 
     _render_placar_vies(dados)
 
