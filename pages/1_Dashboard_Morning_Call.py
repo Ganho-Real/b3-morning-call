@@ -758,9 +758,20 @@ def extrair_vies(texto):
     if not texto:
         return None, None
     linhas = texto.splitlines()
-    win = next((l for l in linhas if "MINI INDICE" in l), None)
-    wdo = next((l for l in linhas if "MINI DÓLAR" in l or "MINI DOLAR" in l), None)
-    return win, wdo
+    # _normalizar devolve minusculo e sem acentos: casa com ou sem acento/caixa.
+    # Devolve so o vies ('VIES DE ALTA'), mesmo se a IA emendar o texto
+    # seguinte na mesma linha (ex.: 'VIES DE ALTA Bom dia, investidor!').
+    def _valor(linha):
+        if not linha:
+            return None
+        m = re.search(r"vies(?:\s+de)?\s+(alta|baixa|lateral)", _normalizar(linha))
+        if m:
+            return f"VIES DE {m.group(1).upper()}"
+        return linha.split(":", 1)[-1].strip() or None
+
+    win = next((l for l in linhas if "mini indice" in _normalizar(l)), None)
+    wdo = next((l for l in linhas if "mini dolar" in _normalizar(l)), None)
+    return _valor(win), _valor(wdo)
 
 
 def fig_mapa(dados):

@@ -135,6 +135,17 @@ def _fmt_num(valor, formato=",.2f", prefixo="", sufixo="", fallback="N/D"):
     return f"{prefixo}{format(n, formato)}{sufixo}"
 
 
+def _valor_vies(linha):
+    """Extrai so o vies da linha ('VIES DE ALTA'), mesmo se a IA emendar o
+    texto seguinte na mesma linha (ex.: 'VIES DE ALTA Bom dia, investidor!')."""
+    if not linha:
+        return "N/D"
+    m = re.search(r"vies(?:\s+de)?\s+(alta|baixa|lateral)", _normalizar(linha))
+    if m:
+        return f"VIES DE {m.group(1).upper()}"
+    return linha.split(":", 1)[-1].strip() or "N/D"
+
+
 def _cor_score(score, ativo):
     if score is None or -15 < score < 15:
         return COR_CINZA
@@ -374,18 +385,27 @@ elif pagina in ("Análise do Gemini", "🔴 Análise do Gemini"):
     st.session_state["gemini_alerta"] = False
     st.subheader("Análise da Inteligência, Vozes & Chat")
     parecer = dados.get("parecer_analista_ia") or ""
-    win = next((l for l in parecer.splitlines() if "MINI INDICE" in _normalizar(l)), None)
-    wdo = next((l for l in parecer.splitlines() if "MINI DOLAR" in _normalizar(l)), None)
+    # _normalizar devolve minusculo e sem acentos: a busca tem que ser assim
+    # tambem, senao nunca casa e os cards caem no "N/D".
+    win = next((l for l in parecer.splitlines() if "mini indice" in _normalizar(l)), None)
+    wdo = next((l for l in parecer.splitlines() if "mini dolar" in _normalizar(l)), None)
     c1, c2 = st.columns(2)
     with c1:
-        _render_kpi("MINI ÍNDICE (WIN)", win.split(":", 1)[-1].strip() if win else "N/D", None)
+        _render_kpi("MINI ÍNDICE (WIN)", _valor_vies(win), None)
     with c2:
-        _render_kpi("MINI DÓLAR (WDO)", wdo.split(":", 1)[-1].strip() if wdo else "N/D", None)
+        _render_kpi("MINI DÓLAR (WDO)", _valor_vies(wdo), None)
 
     corpo = parecer
-    for alvo in (win, wdo):
-        if alvo:
-            corpo = corpo.replace(alvo, "", 1)
+    # Remove so o prefixo do vies de cada linha, preservando o texto que a
+    # IA possa ter emendado na mesma linha (ex.: o "Bom dia, investidor!").
+    corpo = re.sub(
+        r"(?im)^[^\n]*mini\s+[ií]ndice[^\n:]*:\s*vi[eé]s(?:\s+de)?\s+(?:alta|baixa|lateral)\s*",
+        "", corpo, count=1,
+    )
+    corpo = re.sub(
+        r"(?im)^[^\n]*mini\s+d[oó]lar[^\n:]*:\s*vi[eé]s(?:\s+de)?\s+(?:alta|baixa|lateral)\s*",
+        "", corpo, count=1,
+    )
     corpo = re.sub(r"^={5,}\s*", "", corpo, flags=re.M).strip()
     st.markdown(corpo or "_Sem parecer disponível._")
 
