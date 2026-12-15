@@ -1,6 +1,7 @@
 import os
 import html
 import json
+import time
 import requests
 import feedparser
 from bs4 import BeautifulSoup
@@ -456,18 +457,50 @@ def consultar_gemini(dados_json, api_key, modelo_nome):
         )
         if not modelo_nome:
             modelo_nome = "gemini-3.5-flash-lite"
-        resposta = client.models.generate_content(
-            model=modelo_nome,
-            contents=prompt,
-            config=genai.types.GenerateContentConfig(
-                system_instruction=system_instruction,
-                temperature=0.2,
-                max_output_tokens=1200,
-            ),
-        )
-        return resposta.text or "Sem resposta do Gemini.", modelo_nome
-    except Exception as e:
-        return f"[red]**Erro ao consultar o Gemini: {str(e)}**[/red]", None
+        # Retry em falhas transitórias (503 alta demanda, 429, 500):
+        # espera crescente antes de desistir, para um pico momentâneo do
+        # Gemini não derrubar o pano inteiro.
+        ultimo_erro = None
+        for espera in (0, 5, 15, 30):
+            if espera:
+                time.sleep(espera)
+            try:
+                resposta = client.models.generate_content(
+                    model=modelo_nome,
+                    contents=prompt,
+                    config=genai.types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        temperature=0.2,
+                        max_output_tokens=1200,
+                    ),
+                )
+                return resposta.text or "Sem resposta do Gemini.", modelo_nome
+            except Exception as e:
+                ultimo_erro = e
+                codigo = getattr(e, "code", None) or getattr(e, "status_code", None)
+                texto = str(e).upper()
+                transitorio = codigo in (429, 500, 502, 503, 504) or any(
+                    marca in texto
+                    for marca in ("503", "429", "500", "UNAVAILABLE", "RESOURCE_EXHAUSTED")
+                )
+                if not transitorio:
+                    break
+        # Fallback gracioso: aviso limpo, sem despejar o JSON de erro cru.
+        # A frase "Erro ao consultar" é mantida porque as páginas a usam
+        # para detectar a falha e mostrar o diagnóstico/placar.
+        raise RuntimeError(
+            "Erro ao consultar o Gemini: serviço temporariamente indisponível "
+            "(alta demanda). Tente gerar o pano novamente em alguns minutos; "
+            "os dados de mercado e o placar determinístico seguem válidos."
+        ) from ultimo_erro
+    except RuntimeError as e:
+        return f"[red]**{e}**[/red]", None
+    except Exception:
+        return (
+            "[red]**Erro ao consultar o Gemini: não foi possível gerar a "
+            "análise agora. Verifique a chave da API, o modelo e a conexão, "
+            "e tente novamente.**[/red]"
+        ), None
 
 
 def salvar_historico(dados_completos, dt_execucao):
