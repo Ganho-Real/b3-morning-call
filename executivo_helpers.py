@@ -304,6 +304,72 @@ def buscar_criptos():
     return saida
 
 
+_LETRAS_MES_B3 = {1: "F", 2: "G", 3: "H", 4: "J", 5: "K", 6: "M",
+                  7: "N", 8: "Q", 9: "U", 10: "V", 11: "X", 12: "Z"}
+
+
+def _contratos_candidatos(prefixo, hoje=None):
+    """Contratos futuros candidatos a vigente: o do mes e os seguintes.
+
+    WIN vence nos meses pares; WDO, todo mes (o vigente e o do mes
+    seguinte). Em vez de cravar a regra de rolagem, devolvemos os
+    candidatos e quem chama escolhe o de maior volume na B3.
+    """
+    hoje = hoje or datetime.now(BR_TZ).date()
+    meses = (2, 4, 6, 8, 10, 12) if prefixo == "WIN" else tuple(range(1, 13))
+    candidatos = []
+    ano, mes = hoje.year, hoje.month
+    while len(candidatos) < 3:
+        if mes in meses:
+            candidatos.append(f"{prefixo}{_LETRAS_MES_B3[mes]}{ano % 100:02d}")
+        mes += 1
+        if mes > 12:
+            mes, ano = 1, ano + 1
+    return candidatos
+
+
+def _cotacao_b3(simbolo):
+    """Cotacao de um instrumento direto da B3 (cotacao.b3.com.br)."""
+    url = f"https://cotacao.b3.com.br/mds/api/v1/instrumentQuotation/{simbolo}"
+    if not _url_seguro(url):
+        return None
+    try:
+        r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=4)
+        r.raise_for_status()
+        js = r.json()
+        trad = (js.get("Trad") or [None])[0]
+        if not trad:
+            return None
+        qtn = trad["scty"]["SctyQtn"]
+        preco = qtn.get("curPrc")
+        if preco is None:
+            return None
+        var = qtn.get("prcFlcn")
+        return {
+            "simbolo": simbolo,
+            "ultimo_preco": float(preco),
+            "variacao_percentual": round(float(var), 2) if var is not None else None,
+            "volume": trad.get("ttlQty") or 0,
+            "atualizado_brt": (js.get("Msg") or {}).get("dtTm", ""),
+        }
+    except Exception:
+        return None
+
+
+@st.cache_data(ttl=30)
+def buscar_win_wdo_b3():
+    """WIN e WDO vigentes direto da B3 (fonte brasileira, sem Yahoo).
+
+    Para cada um, consulta os contratos candidatos e fica com o de
+    maior volume negociado no dia, que e o vigente de verdade.
+    """
+    saida = {}
+    for chave, prefixo in (("win", "WIN"), ("wdo", "WDO")):
+        cotacoes = [c for c in (_cotacao_b3(s) for s in _contratos_candidatos(prefixo)) if c]
+        saida[chave] = max(cotacoes, key=lambda c: c["volume"]) if cotacoes else None
+    return saida
+
+
 def achar(dados, nome):
     for mapa in (dados or {}).get("cotacoes", {}).values():
         if nome in mapa:
@@ -332,8 +398,10 @@ def _svg_anel(var_num, cor):
     )
 
 
-def _render_kpi(titulo, preco_txt, var_num):
+def _render_kpi(titulo, preco_txt, var_num, detalhe=""):
     var_txt = _fmt_num(var_num, "+.2f", "", "%") if var_num is not None else "Sem var."
+    if detalhe:
+        var_txt = f"{var_txt} • {detalhe}"
     if var_num is not None and var_num > 0:
         cor, seta = COR_VERDE, "↑"
     elif var_num is not None and var_num < 0:
