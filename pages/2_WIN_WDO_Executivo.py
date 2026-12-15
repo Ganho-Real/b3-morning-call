@@ -417,6 +417,28 @@ elif pagina == "Rastreador Econômico":
     else:
         st.info("Sem agenda neste pano. Gere um pano novo para coletar o calendário do dia.")
 
+    # Linha do agora: o widget nao marca a hora atual, entao marcamos aqui
+    # e apontamos o proximo evento relevante do pano.
+    @st.fragment(run_every="60s")
+    def _linha_do_agora():
+        agora = datetime.now(BR_TZ)
+        proximos = [e for e in agenda_exibida if e.get("horario", "") >= agora.strftime("%H:%M")]
+        if proximos:
+            prox = proximos[0]
+            texto_prox = f"próximo evento relevante: {prox.get('horario', '')} — {prox.get('evento', '')}"
+        else:
+            texto_prox = "sem evento relevante restante hoje neste pano"
+        st.markdown(
+            f"<div style='border-top:2px solid #38BDF8;margin:10px 0 4px 0;'>"
+            f"<span style='background:#38BDF8;color:#082F49;font-weight:800;"
+            f"padding:1px 8px;border-radius:4px;font-size:12px;'>"
+            f"AGORA {agora.strftime('%H:%M')} BRT</span> "
+            f"<span style='color:#94A3B8;font-size:13px;'>{texto_prox}</span></div>",
+            unsafe_allow_html=True,
+        )
+
+    _linha_do_agora()
+
     # Widget oficial e gratuito do Investing.com (sem API publica; o widget
     # e o caminho oferecido por eles, com credito). Paises: Brasil, EUA,
     # China, zona do euro, Reino Unido e Japao.
